@@ -33,7 +33,7 @@ public static class ScriptWorker
 
         using var connection = new WorkerConnection(pipe);
         // Not disposed: when the web app goes, so does this process, runspaces and all.
-        var executor = new PowerShellExecutor(loggerFactory.CreateLogger("SpecOps.Worker"), TimeProvider.System);
+        var executor = new LocalExecutor(loggerFactory.CreateLogger("SpecOps.Worker"), TimeProvider.System);
         var runs = new ConcurrentDictionary<Guid, WorkerRun>();
         try
         {
@@ -178,6 +178,7 @@ internal sealed record WorkerRequest(
     string ScriptName,
     string? ScriptPath,
     string? Code,
+    ScriptLanguage Language,
     IReadOnlyList<WorkerParameter> Parameters,
     RunspaceProfile? RunspaceProfile,
     string UserName,
@@ -190,6 +191,7 @@ internal sealed record WorkerRequest(
             request.ScriptName,
             request.ScriptPath,
             request.Code,
+            request.Language,
             [.. request.Parameters.Select(p => WorkerParameter.From(p.Key, p.Value))],
             request.RunspaceProfile,
             request.UserName,
@@ -203,6 +205,7 @@ internal sealed record WorkerRequest(
             ScriptName = ScriptName,
             ScriptPath = ScriptPath,
             Code = Code,
+            Language = Language,
             Parameters = Parameters.ToDictionary(p => p.Name, p => p.ToValue(), StringComparer.OrdinalIgnoreCase),
             RunspaceProfile = RunspaceProfile,
             UserName = UserName,

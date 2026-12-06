@@ -63,7 +63,7 @@ public sealed partial class ScriptRunner : IScriptRunner, IDisposable
         _time = time ?? TimeProvider.System;
         _history = history;
         // In the web app scripts run in a separate worker process; tests and other hosts can run them right here.
-        _executor = worker is null ? new PowerShellExecutor(logger, _time) : new WorkerExecutor(worker, logger);
+        _executor = worker is null ? new LocalExecutor(logger, _time) : new WorkerExecutor(worker, logger);
         _gate = new RunGate(() => RunnerOptions.MaxConcurrentRuns);
         // A raised MaxConcurrentRuns admits queued runs straight away.
         _optionsChange = options.OnChange((_, _) => _gate.Pump());
@@ -209,7 +209,8 @@ public sealed partial class ScriptRunner : IScriptRunner, IDisposable
             request.Timeout ?? options.DefaultTimeout,
             options.ExecutionPolicy,
             options.OutputWidth,
-            options.MaxResultRows
+            options.MaxResultRows,
+            options.PythonCommand
         );
         await _executor.ExecuteAsync(run.Id, request, settings, run).ConfigureAwait(false);
         LogRunFinished(run.Id, run.ScriptId, run.Status, run.ErrorCount);

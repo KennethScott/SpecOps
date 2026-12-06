@@ -8,4 +8,9 @@
   <ItemGroup>
     <InternalsVisibleTo Include="SpecOps.Tests" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- The specops module Python scripts import; put on PYTHONPATH by PythonExecutor. -->
+    <None Include="Python/specops.py" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

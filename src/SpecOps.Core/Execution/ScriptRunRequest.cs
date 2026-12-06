@@ -17,6 +17,8 @@ public sealed record ScriptRunRequest
     /// <summary>Inline code (Terminal).</summary>
     public string? Code { get; init; }
 
+    public ScriptLanguage Language { get; init; } = ScriptLanguage.PowerShell;
+
     /// <summary>Validated, typed parameter values.</summary>
     public IReadOnlyDictionary<string, object> Parameters { get; init; } =
         new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
@@ -49,6 +51,7 @@ public sealed record ScriptRunRequest
             ScriptId = script.Id,
             ScriptName = script.Name,
             ScriptPath = scriptPath,
+            Language = ScriptLanguages.FromPath(scriptPath),
             Parameters = parameters,
             SensitiveParameters = script
                 .Parameters.Where(p => p.IsSensitive)

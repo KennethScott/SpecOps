@@ -26,7 +26,13 @@ internal interface IRunReporter
 }
 
 /// <summary>The runner settings a run needs, resolved when it starts, so the worker needs no configuration of its own.</summary>
-internal sealed record ExecutionSettings(TimeSpan Timeout, string? ExecutionPolicy, int OutputWidth, int MaxResultRows);
+internal sealed record ExecutionSettings(
+    TimeSpan Timeout,
+    string? ExecutionPolicy,
+    int OutputWidth,
+    int MaxResultRows,
+    string PythonCommand
+);
 
 /// <summary>Runs a script and reports its progress. Must always bring the run to a final status, and never throw.</summary>
 internal interface IScriptExecutor : IDisposable
@@ -170,7 +176,7 @@ internal sealed partial class PowerShellExecutor : IScriptExecutor
         & $__SpecOpsCommand @__SpecOpsParameters | ForEach-Object { $__SpecOpsResults.Add($_); $_ }
         """;
 
-    private static RunStatus CancelledStatus(CancellationTokenSource timeoutCts, IRunReporter run, TimeSpan timeout)
+    internal static RunStatus CancelledStatus(CancellationTokenSource timeoutCts, IRunReporter run, TimeSpan timeout)
     {
         if (timeoutCts.IsCancellationRequested && !run.CancelRequested)
         {

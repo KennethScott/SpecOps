@@ -68,4 +68,13 @@ public sealed class RunnerOptions
     /// Null keeps the machine's policy.
     /// </summary>
     public string? ExecutionPolicy { get; set; } = "RemoteSigned";
+
+    /// <summary>
+    /// The Python interpreter for .py scripts: a command on the PATH or a full path. Null uses <c>python3</c>
+    /// (<c>python</c> on Windows).
+    /// </summary>
+    public string? Python { get; set; }
+
+    internal string PythonCommand =>
+        string.IsNullOrWhiteSpace(Python) ? (OperatingSystem.IsWindows() ? "python" : "python3") : Python;
 }

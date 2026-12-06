@@ -141,6 +141,14 @@ public sealed partial class SpecOpsOptionsValidator : IValidateOptions<SpecOpsOp
                 errors.Add($"{label}: unknown runspace profile '{script.RunspaceProfile}'.");
             }
 
+            if (
+                !string.IsNullOrWhiteSpace(script.RunspaceProfile)
+                && ScriptLanguages.FromPath(script.Path) == ScriptLanguage.Python
+            )
+            {
+                errors.Add($"{label}: runspace profiles only apply to PowerShell scripts.");
+            }
+
             if (script.TimeoutMinutes is <= 0)
             {
                 errors.Add($"{label}: TimeoutMinutes must be positive.");
