@@ -2,6 +2,9 @@
 # Customize the PowerShell modules baked into the image:
 #   docker build --build-arg PS_MODULES="VCF.PowerCLI Microsoft.Graph Az.Accounts" -t specops .   (full PowerCLI + Graph)
 # More modules can be added at runtime under /data/modules without rebuilding.
+# Python packages for Python scripts work the same way:
+#   docker build --build-arg PIP_PACKAGES="requests ldap3 pyvmomi" -t specops .
+# More can be added at runtime under /data/python (pip install --target /data/python <package>).
 
 # ---- 1. Client assets: Tailwind CSS and the TypeScript bundles (Node) -----------------------------
 FROM node:26-slim AS client
@@ -53,9 +56,17 @@ RUN $ErrorActionPreference = 'Stop'; \
 # ---- 4. Runtime ------------------------------------------------------------------------------------
 FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS runtime
 # ssh: PowerShell SSH remoting (e.g. to a Windows jump host for AD scripts). curl: health check, and handy in scripts.
+# python3 runs Python scripts; pip installs the packages below, and more later (see docs/docker.md).
 RUN apt-get update \
- && apt-get install -y --no-install-recommends openssh-client curl \
+ && apt-get install -y --no-install-recommends openssh-client curl python3 python3-pip \
  && rm -rf /var/lib/apt/lists/*
+
+# Python packages baked into the image. --target keeps them apart from the system Python, which Ubuntu manages.
+ARG PIP_PACKAGES="requests ldap3"
+RUN mkdir -p /opt/specops/python \
+ && if [ -n "$PIP_PACKAGES" ]; then \
+      pip3 install --no-cache-dir --disable-pip-version-check --target /opt/specops/python $PIP_PACKAGES; \
+    fi
 
 ENV ASPNETCORE_HTTP_PORTS=8080 \
     ASPNETCORE_ENVIRONMENT=Production \
@@ -63,7 +74,8 @@ ENV ASPNETCORE_HTTP_PORTS=8080 \
     SpecOps__ConfigFile=/data/specops.json \
     SpecOps__SeedDirectory=/app/samples \
     HttpsRedirection=false \
-    PSModulePath=/data/modules:/opt/specops/modules
+    PSModulePath=/data/modules:/opt/specops/modules \
+    PYTHONPATH=/data/python:/opt/specops/python
 
 WORKDIR /app
 COPY --from=build /app ./
@@ -74,7 +86,7 @@ COPY --from=modules /var/opt/VMware /var/opt/VMware
 COPY samples/specops.json /app/samples/specops.json
 COPY samples/scripts /app/samples/scripts
 
-RUN mkdir -p /data/modules && chown -R $APP_UID:$APP_UID /data
+RUN mkdir -p /data/modules /data/python && chown -R $APP_UID:$APP_UID /data
 USER $APP_UID
 VOLUME /data
 EXPOSE 8080

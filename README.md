@@ -5,7 +5,7 @@
 <img src="docs/images/banner.png" width="800">
 <br/><br/>
 
-SpecOps is a web app that hosts your **PowerShell 7** scripts so other people, especially non-technical staff, can run
+SpecOps is a web app that hosts your **PowerShell 7** and **Python 3** scripts so other people, especially non-technical staff, can run
 them safely. Admins add a script, describe its parameters, and decide who can run it. Users pick the script, fill in a
 generated form, and watch the output live.
 
@@ -20,16 +20,16 @@ any OpenID Connect provider for sign-in, and keeps its data in SQLite.
 - **Forms generated from parameters:** text, text area, number, range slider, date, time, date and time, email,
   password, drop-down, checkbox and stored credential, with required fields, min/max, regex patterns and suggestions.
 - **Live output:** every PowerShell stream (output, errors, warnings, information, verbose, debug, progress) streams
-  to the browser as it happens. Refreshing the page or reconnecting loses nothing, and runs can be cancelled.
+  to the browser as it happens, and Python scripts get the same streams through a small helper module. Refreshing the page or reconnecting loses nothing, and runs can be cancelled.
 - **Results:** objects a script outputs are also shown as sortable, filterable tables and can be exported to CSV or JSON.
 - **Run history:** every run (who, when, parameters, status, output and results) is kept in the database, 90 days
   by default.
 - **Access control:** policies map roles and identity-provider groups to script categories. New users wait for an
   admin's approval unless their email domain is auto-approved.
-- **Admin pages in the browser:** scripts, parameters, `.ps1` code (Monaco editor), script file uploads, categories,
+- **Admin pages in the browser:** scripts, parameters, `.ps1` and `.py` code (Monaco editor), script file uploads, categories,
   policies, runspace profiles and credentials. Includes JSON import/export and version history with restore.
 - **Credential vault:** service-account passwords are stored encrypted, and scripts receive them as a `PSCredential`.
-- **Terminal:** admins can run ad-hoc PowerShell on the server. Every command is logged in full.
+- **Terminal:** admins can run ad-hoc PowerShell or Python on the server. Every command is logged in full.
 - **Audit log, log viewer and user management:** all in the app.
 - **Script worker:** scripts run in a separate process, so a misbehaving script can't take the web app down.
 
@@ -43,11 +43,11 @@ docker compose up -d        # http://<host>:8080
 ```
 
 [docs/docker.md](docs/docker.md) covers sign-in, HTTPS (Caddy, your own certificates, or an existing proxy), adding
-scripts and PowerShell modules, backups, and reaching Active Directory through a Windows jump host.
+scripts, PowerShell modules and Python packages, backups, and reaching Active Directory through a Windows jump host.
 
 ### Develop or run on Windows
 
-You need the .NET 11 SDK and Node.js 22+ (for the Tailwind and editor builds).
+You need the .NET 11 SDK and Node.js 22+ (for the Tailwind and editor builds), plus Python 3 for Python scripts.
 
 ```bash
 dotnet run --project src/SpecOps.Web --launch-profile http
@@ -96,16 +96,16 @@ Invalid `specops.json` or `Auth` settings stop the app at startup with a list of
 | `Id`              | Unique id, used in the script's URL (`/scripts/{Id}`).                                                        |
 | `Name`, `Summary` | What users see.                                                                                               |
 | `CategoryId`      | The category the script belongs to; policies grant access by category.                                        |
-| `Path`            | The `.ps1` file, relative to `ScriptsRoot` (or absolute).                                                     |
+| `Path`            | The `.ps1` or `.py` file, relative to `ScriptsRoot` (or absolute). The extension picks the language.          |
 | `Parameters`      | The form fields (below).                                                                                      |
-| `RunspaceProfile` | A warm runspace pool to run in. Without one, every run gets a fresh, isolated runspace.                       |
+| `RunspaceProfile` | A warm runspace pool to run in (PowerShell only). Without one, every run gets a fresh, isolated runspace.     |
 | `Platforms`       | `Windows`, `Linux` and/or `MacOS` (default: any). Scripts that can't run on this host are shown but disabled. |
 | `TimeoutMinutes`  | Overrides `Runner:DefaultTimeout`.                                                                            |
 
 ### Parameters
 
-Each parameter's `Name` must match the script's `param()` block. Admins can also create the parameter list from the
-script's own `param()` block in the editor.
+For PowerShell, each parameter's `Name` must match the script's `param()` block; admins can also create the parameter
+list from that block in the editor. Python scripts read them as `params.Name`.
 
 | Field                                 | Meaning                                                                                                                       |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -120,7 +120,8 @@ script's own `param()` block in the editor.
 
 Values are validated on the server and passed to the script with their proper types: `Number` as `int` or `double`,
 `Date` and `DateTime` as `DateTime`, `Time` as `TimeSpan`, `Checkbox` as `bool` (it works with `[switch]`), and
-`Credential` as `PSCredential`.
+`Credential` as `PSCredential`. Python gets the equivalents: `int` or `float`, `datetime`, `time` (or `timedelta`),
+`bool`, and a credential with `.username` and `.password`.
 
 ### Policies
 
@@ -162,6 +163,7 @@ These are set under `SpecOps:Runner` in `specops.json`.
 | `MaxResultRows`           | 10,000       | Objects kept per run for the Results view and export. |
 | `OutputWidth`             | 160          | Console width used to format tables and lists.        |
 | `ExecutionPolicy`         | RemoteSigned | PowerShell execution policy (Windows).                |
+| `Python`                  | `python3`    | The Python interpreter (`python` on Windows).         |
 
 ## Writing scripts
 
@@ -198,6 +200,34 @@ Each script also gets a `$SpecOps` variable describing the run:
 
 See [samples/scripts/Demo.ps1](samples/scripts/Demo.ps1) for every parameter type and output stream.
 
+### Python scripts
+
+A `.py` script runs as `python -u script.py` in its own process, in the script's folder. The `specops` module (always
+importable) gives it the parameters, the run context and SpecOps's other streams:
+
+```python
+from specops import params, context, warning, error, progress, result
+
+print(f"Resetting {params.UserName} for {context.user}")   # Output
+warning("Account was locked")                              # also information, verbose, debug
+progress("Resetting", "step 1 of 2", 50)
+result([{"Name": params.UserName, "Locked": False}])        # rows for Results and export
+```
+
+| Python                                               | Shown as                                           |
+| ---------------------------------------------------- | -------------------------------------------------- |
+| `print()`, anything on stdout                        | Output                                             |
+| stderr, including `logging` and tracebacks           | Information                                        |
+| `warning()`, `verbose()`, `debug()`, `information()` | Their stream                                       |
+| `error()`                                            | Error; the run finishes as "completed with errors" |
+| `progress(activity, status, percent)`                | Progress                                           |
+| `result(rows, type_name)`                            | Results (one table per `type_name`)                |
+
+`context` has `run_id`, `script_id`, `script_name`, `user` and `client_ip`. A non-zero exit code, including an uncaught
+exception, fails the run. Cancelling or timing out kills the process and anything it started. Packages come from the
+interpreter's environment (in Docker, see [docs/docker.md](docs/docker.md#python-packages)). See
+[samples/scripts/Demo.py](samples/scripts/Demo.py).
+
 ## Runs and history
 
 The **Runs** page lists your runs; admins see everyone's. Each run has its own page (`/runs/{id}`) with its
@@ -205,7 +235,7 @@ parameters, output and results, live while it runs and from history afterwards. 
 
 ## Terminal
 
-Admins can run ad-hoc PowerShell on the server from the **Terminal** page (Ctrl+Enter runs it). Every command is
+Admins can run ad-hoc PowerShell or Python on the server from the **Terminal** page (Ctrl+Enter runs it). Every command is
 written to the log and the audit log in full. Give the Admin role carefully: the Terminal can do anything the
 SpecOps account can.
 
@@ -221,6 +251,8 @@ SpecOps account can.
 Scripts run in a separate **script worker** process, not in the web app. A script that crashes the process (for
 example `[Environment]::Exit()` or a faulty native module), or leaks memory, fails only the runs active in that worker.
 The web app keeps going, and the next run starts a new worker.
+
+Python scripts are started by the worker as their own processes, so they're isolated from it as well.
 
 The worker is the same app started with `--script-worker`, under the same account and environment, so scripts can
 reach exactly what the SpecOps account can. Its log goes into the web app's log, and it exits when the web app stops.

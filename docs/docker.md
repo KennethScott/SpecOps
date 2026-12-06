@@ -126,14 +126,15 @@ prefer `files` with your real CA for production.
 
 Everything SpecOps keeps is in the `specops-data` volume, mounted at `/data`:
 
-| Path                 | What                                                                                   |
-| -------------------- | -------------------------------------------------------------------------------------- |
-| `/data/specops.json` | Runner settings; its scripts, categories and policies are imported on first start only |
-| `/data/scripts/`     | Your `.ps1` files (edited under Configure; script paths are relative to this folder)   |
-| `/data/modules/`     | Extra PowerShell modules (see below)                                                   |
-| `/data/specops.db`   | Users, roles, configuration and its history, run history, audit log (SQLite)           |
-| `/data/logs/`        | Application logs, also on the Logs page (kept `SpecOps__LogRetentionDays`, default 30) |
-| `/data/keys/`        | Encryption keys for sign-in cookies and stored credentials (back up with the database) |
+| Path                 | What                                                                                    |
+| -------------------- | --------------------------------------------------------------------------------------- |
+| `/data/specops.json` | Runner settings; its scripts, categories and policies are imported on first start only  |
+| `/data/scripts/`     | Your `.ps1` and `.py` files (edited under Configure; paths are relative to this folder) |
+| `/data/modules/`     | Extra PowerShell modules (see below)                                                    |
+| `/data/python/`      | Extra Python packages (see below)                                                       |
+| `/data/specops.db`   | Users, roles, configuration and its history, run history, audit log (SQLite)            |
+| `/data/logs/`        | Application logs, also on the Logs page (kept `SpecOps__LogRetentionDays`, default 30)  |
+| `/data/keys/`        | Encryption keys for sign-in cookies and stored credentials (back up with the database)  |
 
 To work with these files directly, bind-mount a host folder instead of the named volume, e.g.
 `./specops-data:/data` (the folder must be writable by UID 1654, the container's non-root user).
@@ -159,6 +160,25 @@ Customer Experience Improvement Program prompt is pre-declined so it doesn't app
 
   ```bash
   docker build --build-arg PS_MODULES="VCF.PowerCLI Microsoft.Graph Az.Accounts ExchangeOnlineManagement" -t specops .
+  ```
+
+### Python packages
+
+The image includes Python 3 (Ubuntu's `python3`) with **requests** and **ldap3** (Active Directory over LDAP, no
+Windows needed).
+
+- **Add packages at runtime** into `/data/python`, which is on `PYTHONPATH` ahead of the built-in ones:
+
+  ```bash
+  docker compose exec specops pip3 install --target /data/python pyvmomi
+  ```
+
+  New packages are picked up by the next run; no restart needed.
+
+- **Or bake your own list into the image:**
+
+  ```bash
+  docker build --build-arg PIP_PACKAGES="requests ldap3 pyvmomi msgraph-sdk" -t specops .
   ```
 
 ## Active Directory and other Windows-only scripts
