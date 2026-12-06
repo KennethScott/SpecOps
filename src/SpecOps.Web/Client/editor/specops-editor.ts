@@ -1,4 +1,4 @@
-// The code editor used by the Terminal page: Monaco (ES modules), PowerShell only.
+// The code editor (Terminal and script pages): Monaco (ES modules), PowerShell and Python only.
 // Loaded on demand from Blazor: import('./lib/editor/specops-editor.js').
 import * as monaco from 'monaco-lean';
 
@@ -19,6 +19,8 @@ const themeFor = (dark: boolean): string => (dark ? 'vs-dark' : 'vs');
 export interface EditorHandle {
   getValue(): string;
   setValue(text: string): void;
+  /** 'powershell' or 'python'. */
+  setLanguage(language: string): void;
   focus(): void;
   dispose(): void;
 }
@@ -37,10 +39,11 @@ export function createEditor(
   value: string,
   dotnet: DotNetObject,
   shortcuts: EditorShortcuts = { run: 'RunFromShortcut' },
+  language = 'powershell',
 ): EditorHandle {
   const editor = monaco.editor.create(element, {
     value,
-    language: 'powershell',
+    language,
     theme: themeFor(document.documentElement.classList.contains('dark')),
     automaticLayout: true,
     fontSize: 13,
@@ -68,6 +71,12 @@ export function createEditor(
     getValue: () => editor.getValue(),
     setValue: (text) => {
       editor.setValue(text);
+    },
+    setLanguage: (id) => {
+      const model = editor.getModel();
+      if (model) {
+        monaco.editor.setModelLanguage(model, id);
+      }
     },
     focus: () => {
       editor.focus();

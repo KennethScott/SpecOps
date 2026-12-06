@@ -10,7 +10,7 @@ namespace SpecOps.Web.Services;
 public sealed record ScriptFileInfo(string Path, long Size, DateTimeOffset Modified);
 
 /// <summary>
-/// Reads, writes, uploads and deletes PowerShell files under the scripts folder (ScriptsRoot) for the admin pages.
+/// Reads, writes, uploads and deletes script files (PowerShell and Python) under the scripts folder (ScriptsRoot) for the admin pages.
 /// Paths are always resolved inside that folder: anything outside it (absolute paths, "..") is refused. Admin-only
 /// and audited.
 /// </summary>
@@ -25,7 +25,7 @@ public sealed class ScriptFiles(IOptionsMonitor<SpecOpsOptions> options, ISpecOp
     /// <summary>Where Authenticode puts the signature in a signed script.</summary>
     public const string SignatureMarker = "# SIG # Begin signature block";
 
-    private static readonly string[] Extensions = [".ps1", ".psm1", ".psd1"];
+    private static readonly string[] Extensions = [".ps1", ".psm1", ".psd1", ".py"];
 
     private static readonly StringComparison PathComparison = OperatingSystem.IsWindows()
         ? StringComparison.OrdinalIgnoreCase
@@ -36,10 +36,10 @@ public sealed class ScriptFiles(IOptionsMonitor<SpecOpsOptions> options, ISpecOp
 
     public string Root => options.CurrentValue.ScriptsRoot;
 
-    /// <summary>PowerShell files under the scripts folder, as paths relative to it (with '/' separators).</summary>
+    /// <summary>Script files under the scripts folder, as paths relative to it (with '/' separators).</summary>
     public IReadOnlyList<string> List() => [.. ListDetails().Select(f => f.Path)];
 
-    /// <summary>PowerShell files under the scripts folder with their size and last change, ordered by path.</summary>
+    /// <summary>Script files under the scripts folder with their size and last change, ordered by path.</summary>
     public IReadOnlyList<ScriptFileInfo> ListDetails()
     {
         if (!Directory.Exists(Root))
@@ -62,7 +62,7 @@ public sealed class ScriptFiles(IOptionsMonitor<SpecOpsOptions> options, ISpecOp
     }
 
     /// <summary>
-    /// The full path for <paramref name="relativePath"/>, or null if it isn't a PowerShell file inside the scripts
+    /// The full path for <paramref name="relativePath"/>, or null if it isn't a script file inside the scripts
     /// folder.
     /// </summary>
     public string? Resolve(string? relativePath)
@@ -175,7 +175,7 @@ public sealed class ScriptFiles(IOptionsMonitor<SpecOpsOptions> options, ISpecOp
         }
 
         return Resolve(relativePath) is null
-            ? $"'{relativePath}' isn't a PowerShell file ({string.Join(", ", Extensions)}) inside the scripts folder."
+            ? $"'{relativePath}' isn't a script file ({string.Join(", ", Extensions)}) inside the scripts folder."
             : null;
     }
 

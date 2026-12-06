@@ -128,7 +128,8 @@ public sealed class ScriptService(
         ClaimsPrincipal user,
         string code,
         string? runspaceProfile,
-        string? clientIp
+        string? clientIp,
+        ScriptLanguage language = ScriptLanguage.PowerShell
     )
     {
         ArgumentNullException.ThrowIfNull(user);
@@ -140,7 +141,7 @@ public sealed class ScriptService(
 
         if (string.IsNullOrWhiteSpace(code))
         {
-            return StartRunResult.Fail("Enter some PowerShell to run.");
+            return StartRunResult.Fail("Enter some code to run.");
         }
 
         var request = new ScriptRunRequest
@@ -148,7 +149,9 @@ public sealed class ScriptService(
             ScriptId = TerminalScriptId,
             ScriptName = "Terminal",
             Code = code,
-            RunspaceProfile = catalog.FindRunspaceProfile(runspaceProfile),
+            Language = language,
+            RunspaceProfile =
+                language == ScriptLanguage.PowerShell ? catalog.FindRunspaceProfile(runspaceProfile) : null,
             UserName = user.DisplayName(),
             UserId = user.UserId(),
             ClientIp = clientIp,

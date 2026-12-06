@@ -10,18 +10,25 @@
     <div>
         <h1 class="text-2xl font-semibold tracking-tight">Terminal</h1>
         <p class="text-sm text-slate-500 dark:text-slate-400">
-            Run ad-hoc PowerShell on the server. <kbd class="rounded border border-slate-300 px-1 text-xs dark:border-slate-700">Ctrl</kbd>+<kbd class="rounded border border-slate-300 px-1 text-xs dark:border-slate-700">Enter</kbd> runs it.
-            Each run starts in a fresh runspace unless you pick a profile.
+            Run ad-hoc PowerShell or Python on the server. <kbd class="rounded border border-slate-300 px-1 text-xs dark:border-slate-700">Ctrl</kbd>+<kbd class="rounded border border-slate-300 px-1 text-xs dark:border-slate-700">Enter</kbd> runs it.
+            PowerShell runs in a fresh runspace unless you pick a profile; Python runs in its own process.
         </p>
     </div>
     <div class="flex items-center gap-2">
-        <select class="input w-48" @bind="_profile" aria-label="Runspace profile" disabled="@IsRunning">
-            <option value="">Isolated runspace</option>
-            @foreach (var profile in Scripts.RunspaceProfiles)
-            {
-                <option value="@profile.Name">Profile: @profile.Name</option>
-            }
+        <select class="input w-36" value="@_language" @onchange="LanguageChangedAsync" aria-label="Language" disabled="@(IsRunning || _editor is null)">
+            <option value="@ScriptLanguage.PowerShell">PowerShell</option>
+            <option value="@ScriptLanguage.Python">Python</option>
         </select>
+        @if (_language == ScriptLanguage.PowerShell)
+        {
+            <select class="input w-48" @bind="_profile" aria-label="Runspace profile" disabled="@IsRunning">
+                <option value="">Isolated runspace</option>
+                @foreach (var profile in Scripts.RunspaceProfiles)
+                {
+                    <option value="@profile.Name">Profile: @profile.Name</option>
+                }
+            </select>
+        }
         <button type="button" class="btn-primary" @onclick="RunAsync" disabled="@(IsRunning || _editor is null)">
             <Icon Name="play" /> @(IsRunning ? "Running…" : "Run")
         </button>
@@ -43,11 +50,14 @@
             </div>
         }
     </div>
-    <OutputConsole Run="_run" OnCancel="Cancel" RunFinished="() => { }" HeightClass="h-[33.5rem]" EmptyText="Write some PowerShell and press Run." />
+    <OutputConsole Run="_run" OnCancel="Cancel" RunFinished="() => { }" HeightClass="h-[33.5rem]" EmptyText="Write some code and press Run." />
 </div>
 
 @code {
+    // The code for each language is kept separately (in this browser only), plus which language was last used.
     private const string StorageKey = "specops-terminal-code";
+    private const string PythonStorageKey = "specops-terminal-code-python";
+    private const string LanguageKey = "specops-terminal-language";
 
     // Monaco (ES modules), bundled by esbuild from Client/editor; see Client/build-client.mjs.
     private const string EditorModule = "./lib/editor/specops-editor.js";
@@ -56,6 +66,14 @@
         # Ad-hoc PowerShell. Output, errors, warnings, verbose and progress all stream live.
         $PSVersionTable.PSVersion
         Get-Process | Sort-Object CPU -Descending | Select-Object -First 5 Name, Id, CPU
+        """;
+
+    private const string PythonStarter = """
+        # Ad-hoc Python. print() is Output; the specops module adds warnings, progress and result rows.
+        import platform, sys
+        from specops import result
+        print(sys.version)
+        result({"System": platform.system(), "Release": platform.release(), "Machine": platform.machine()})
         """;
 
     private enum EditorState { Loading, Ready, Failed }
@@ -67,6 +85,7 @@
     private EditorState _editorState = EditorState.Loading;
     private ScriptRun? _run;
     private string _profile = "";
+    private ScriptLanguage _language = ScriptLanguage.PowerShell;
     private string? _error;
     private ClaimsPrincipal _user = new();
 
@@ -90,14 +109,21 @@
         try
         {
             // Restore what was in the editor last time (kept in this browser only).
-            var saved = await JS.TryInvokeAsync<string?>("specops.storage.get", StorageKey);
+            if (Enum.TryParse<ScriptLanguage>(await JS.TryInvokeAsync<string?>("specops.storage.get", LanguageKey), out var language))
+            {
+                _language = language;
+            }
+
+            var code = await SavedCodeAsync(_language);
             _self = DotNetObjectReference.Create(this);
             _module = await JS.InvokeAsync<IJSObjectReference>("import", EditorModule);
             _editor = await _module.InvokeAsync<IJSObjectReference>(
                 "createEditor",
                 _editorHost,
-                string.IsNullOrEmpty(saved) ? Starter : saved,
-                _self);
+                code,
+                _self,
+                new { run = nameof(RunFromShortcut) },
+                CodeEditor.MonacoLanguage(_language));
             _editorState = EditorState.Ready;
         }
         catch (JSException)
@@ -110,6 +136,38 @@
         }
 
         StateHasChanged();
+    }
+
+    private static string KeyFor(ScriptLanguage language) => language == ScriptLanguage.Python ? PythonStorageKey : StorageKey;
+
+    private async Task<string> SavedCodeAsync(ScriptLanguage language)
+    {
+        var saved = await JS.TryInvokeAsync<string?>("specops.storage.get", KeyFor(language));
+        return !string.IsNullOrEmpty(saved) ? saved
+            : language == ScriptLanguage.Python ? PythonStarter
+            : Starter;
+    }
+
+    /// <summary>Keeps the current code for its language, then shows the other language's code.</summary>
+    private async Task LanguageChangedAsync(ChangeEventArgs e)
+    {
+        if (_editor is null || !Enum.TryParse<ScriptLanguage>(e.Value?.ToString(), out var language) || language == _language)
+        {
+            return;
+        }
+
+        try
+        {
+            await JS.TryInvokeVoidAsync("specops.storage.set", KeyFor(_language), await _editor.InvokeAsync<string>("getValue"));
+            _language = language;
+            await JS.TryInvokeVoidAsync("specops.storage.set", LanguageKey, language.ToString());
+            await _editor.InvokeVoidAsync("setValue", await SavedCodeAsync(language));
+            await _editor.InvokeVoidAsync("setLanguage", CodeEditor.MonacoLanguage(language));
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException)
+        {
+            _error = "Couldn't switch the editor. Reload the page and try again.";
+        }
     }
 
     /// <summary>Ctrl/Cmd+Enter in the editor. Not a Blazor UI event, so it asks for a re-render itself.</summary>
@@ -138,9 +196,9 @@
             return;
         }
 
-        await JS.TryInvokeVoidAsync("specops.storage.set", StorageKey, code);
+        await JS.TryInvokeVoidAsync("specops.storage.set", KeyFor(_language), code);
 
-        var result = await Scripts.StartCodeAsync(_user, code, _profile, ClientIp);
+        var result = await Scripts.StartCodeAsync(_user, code, _profile, ClientIp, _language);
         _error = result.Error;
         if (result.Run is not null)
         {

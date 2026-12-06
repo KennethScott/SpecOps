@@ -1,7 +1,7 @@
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 
-@* The Monaco PowerShell editor (lazy-loaded ES module bundle, see Client/editor). Ctrl/Cmd+S raises OnSave. *@
+@* The Monaco PowerShell/Python editor (lazy-loaded ES module bundle, see Client/editor). Ctrl/Cmd+S raises OnSave. *@
 <div class="relative">
     <div @ref="_host" class="@HeightClass"></div>
     @if (_state != EditorState.Ready)
@@ -22,6 +22,7 @@
     private IJSObjectReference? _editor;
     private DotNetObjectReference<CodeEditor>? _self;
     private EditorState _state = EditorState.Loading;
+    private string? _appliedLanguage;
 
     /// <summary>Text shown when the editor first loads.</summary>
     [Parameter]
@@ -29,6 +30,10 @@
 
     [Parameter]
     public EventCallback OnSave { get; set; }
+
+    /// <summary>The script's language; follows changes (a .ps1 renamed to .py, say).</summary>
+    [Parameter]
+    public ScriptLanguage Language { get; set; }
 
     [Parameter]
     public string HeightClass { get; set; } = "h-[32rem]";
@@ -76,7 +81,8 @@
         {
             _self = DotNetObjectReference.Create(this);
             _module = await JS.InvokeAsync<IJSObjectReference>("import", EditorModule);
-            _editor = await _module.InvokeAsync<IJSObjectReference>("createEditor", _host, Value, _self, new { save = nameof(SaveFromShortcut) });
+            _appliedLanguage = MonacoLanguage(Language);
+            _editor = await _module.InvokeAsync<IJSObjectReference>("createEditor", _host, Value, _self, new { save = nameof(SaveFromShortcut) }, _appliedLanguage);
             _state = EditorState.Ready;
         }
         catch (JSException)
@@ -90,6 +96,22 @@
 
         StateHasChanged();
     }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var language = MonacoLanguage(Language);
+        if (_editor is not null && language != _appliedLanguage)
+        {
+            _appliedLanguage = language;
+            try
+            {
+                await _editor.InvokeVoidAsync("setLanguage", language);
+            }
+            catch (Exception ex) when (ex is JSException or JSDisconnectedException or TaskCanceledException or ObjectDisposedException) { }
+        }
+    }
+
+    public static string MonacoLanguage(ScriptLanguage language) => language == ScriptLanguage.Python ? "python" : "powershell";
 
     /// <summary>Ctrl/Cmd+S in the editor.</summary>
     [JSInvokable]

@@ -41,6 +41,16 @@ internal sealed partial class PythonExecutor : IScriptExecutor
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
     private static readonly string HelperFolder = Path.Combine(AppContext.BaseDirectory, "Python");
 
+    /// <summary>
+    /// What Windows' "python" placeholder (an App Execution Alias that offers the Microsoft Store) exits with when
+    /// Python isn't really installed, or isn't on the PATH the app started with.
+    /// </summary>
+    private const int StoreAliasExitCode = 9009;
+
+    private static string StoreAliasHint(string python) =>
+        $"'{python}' may be the Microsoft Store placeholder rather than Python. Install Python 3 (and restart "
+        + "SpecOps so it sees the new PATH), or set Runner:Python to the interpreter's full path.";
+
     private readonly ILogger _logger;
     private readonly TimeProvider _time;
 
@@ -114,6 +124,11 @@ internal sealed partial class PythonExecutor : IScriptExecutor
             else if (process.ExitCode != 0)
             {
                 run.Append(OutputKind.Error, $"Exited with code {process.ExitCode}.");
+                if (OperatingSystem.IsWindows() && process.ExitCode == StoreAliasExitCode)
+                {
+                    run.Append(OutputKind.Error, StoreAliasHint(settings.PythonCommand));
+                }
+
                 status = RunStatus.Failed;
             }
             else

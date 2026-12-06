@@ -57,10 +57,10 @@
                 </Field>
                 <Field Label="File" Help="Relative to the scripts folder. Pick one, type a new name (created when you save), or upload one.">
                     <div class="flex gap-2">
-                        <input class="input font-mono" list="script-files" @bind="_script.Path" @bind:after="PathChangedAsync" placeholder="ResetPassword.ps1" aria-label="File" />
-                        <label class="btn-secondary shrink-0 cursor-pointer" title="Upload a .ps1 file into the scripts folder and use it for this script">
+                        <input class="input font-mono" list="script-files" @bind="_script.Path" @bind:after="PathChangedAsync" placeholder="ResetPassword.ps1 or report.py" aria-label="File" />
+                        <label class="btn-secondary shrink-0 cursor-pointer" title="Upload a .ps1 or .py file into the scripts folder and use it for this script">
                             <Icon Name="upload" /> Upload
-                            <InputFile OnChange="UploadAsync" accept=".ps1" class="sr-only" aria-label="Upload script file" />
+                            <InputFile OnChange="UploadAsync" accept=".ps1,.py" class="sr-only" aria-label="Upload script file" />
                         </label>
                     </div>
                     <datalist id="script-files">
@@ -75,15 +75,24 @@
                         <textarea class="input" rows="2" @bind="_script.Summary" aria-label="Summary"></textarea>
                     </Field>
                 </div>
-                <Field Label="Runspace profile" Help="A warm, shared runspace pool with modules preloaded; otherwise each run gets a fresh, isolated runspace.">
-                    <select class="input" @bind="_script.RunspaceProfile" aria-label="Runspace profile">
-                        <option value="">(isolated runspace)</option>
-                        @foreach (var profile in _doc.RunspaceProfiles)
-                        {
-                            <option value="@profile.Name">@profile.Name</option>
-                        }
-                    </select>
-                </Field>
+                @if (Language == ScriptLanguage.PowerShell)
+                {
+                    <Field Label="Runspace profile" Help="A warm, shared runspace pool with modules preloaded; otherwise each run gets a fresh, isolated runspace.">
+                        <select class="input" @bind="_script.RunspaceProfile" aria-label="Runspace profile">
+                            <option value="">(isolated runspace)</option>
+                            @foreach (var profile in _doc.RunspaceProfiles)
+                            {
+                                <option value="@profile.Name">@profile.Name</option>
+                            }
+                        </select>
+                    </Field>
+                }
+                else
+                {
+                    <Field Label="Language" Help="Each run starts its own Python process.">
+                        <p class="pt-2 text-sm">Python</p>
+                    </Field>
+                }
                 <Field Label="Time limit (minutes)" Help="Leave empty for the default.">
                     <input type="number" min="1" class="input" @bind="_script.TimeoutMinutes" aria-label="Time limit (minutes)" />
                 </Field>
@@ -105,13 +114,19 @@
                 <div class="mb-3 flex items-center justify-between">
                     <div>
                         <h2 class="font-semibold">Parameters</h2>
-                        <p class="text-sm text-slate-500 dark:text-slate-400">Form fields shown before a run. Names must match the script's param() block.</p>
+                        <p class="text-sm text-slate-500 dark:text-slate-400">
+                            Form fields shown before a run.
+                            @(Language == ScriptLanguage.Python ? "The script reads them as params.Name." : "Names must match the script's param() block.")
+                        </p>
                     </div>
                     <div class="flex gap-2">
-                        <button type="button" class="btn-secondary" @onclick="ReadParametersAsync" disabled="@(!_fileEditable || !RendererInfo.IsInteractive)"
-                                title="Fill in the parameters from the script's param() block (settings you already made for existing parameters are kept)">
-                            <Icon Name="file-code" /> Read from code
-                        </button>
+                        @if (Language == ScriptLanguage.PowerShell)
+                        {
+                            <button type="button" class="btn-secondary" @onclick="ReadParametersAsync" disabled="@(!_fileEditable || !RendererInfo.IsInteractive)"
+                                    title="Fill in the parameters from the script's param() block (settings you already made for existing parameters are kept)">
+                                <Icon Name="file-code" /> Read from code
+                            </button>
+                        }
                         <button type="button" class="btn-secondary" @onclick="AddParameter"><Icon Name="plus" /> Add parameter</button>
                     </div>
                 </div>
@@ -247,7 +262,7 @@
             {
                 <p class="mb-2 text-sm text-slate-500 dark:text-slate-400">
                     @(_fileExists ? "Editing" : "New file:") <span class="font-mono">@_script.Path</span> in the scripts folder. Ctrl/Cmd+S saves.
-                    <span class="whitespace-nowrap">$SpecOps.User</span> is the signed-in user.
+                    <span class="whitespace-nowrap">@(Language == ScriptLanguage.Python ? "context.user" : "$SpecOps.User")</span> is the signed-in user.
                 </p>
                 @if (_loadedCode.Contains(ScriptFiles.SignatureMarker, StringComparison.Ordinal))
                 {
@@ -256,7 +271,7 @@
                     </p>
                 }
                 <div class="card overflow-hidden">
-                    <CodeEditor @ref="_editor" Value="@_loadedCode" OnSave="SaveAsync" HeightClass="h-[36rem]" />
+                    <CodeEditor @ref="_editor" Value="@_loadedCode" Language="Language" OnSave="SaveAsync" HeightClass="h-[36rem]" />
                 </div>
             }
             else
@@ -268,7 +283,7 @@
                     }
                     else
                     {
-                        <text><span class="font-mono">@_script.Path</span> isn't a PowerShell file inside the scripts folder (@Files.Root), so it can't be edited here. Edit it on the server, or move it into the scripts folder.</text>
+                        <text><span class="font-mono">@_script.Path</span> isn't a script file (.ps1 or .py) inside the scripts folder (@Files.Root), so it can't be edited here. Edit it on the server, or move it into the scripts folder.</text>
                     }
                 </p>
             }
@@ -396,8 +411,32 @@
         }
     }
 
-    /// <summary>A new file's starting point: a param() block matching the parameters defined so far.</summary>
-    private string Template()
+    private ScriptLanguage Language => ScriptLanguages.FromPath(_script.Path);
+
+    /// <summary>A new file's starting point, reading the parameters defined so far.</summary>
+    private string Template() => Language == ScriptLanguage.Python ? PythonTemplate() : PowerShellTemplate();
+
+    private string PythonTemplate()
+    {
+        var lines = new List<string> { "from specops import params, context, warning, error, result", "" };
+        var parameters = _parameters.Select(d => d.Definition).Where(p => !string.IsNullOrWhiteSpace(p.Name)).ToList();
+        if (parameters.Count > 0)
+        {
+            lines.Add("# Credentials have .username and .password; dates are datetime objects.");
+            lines.AddRange(parameters.Select(p => p.Required
+                ? $"{p.Name.ToLowerInvariant()} = params.{p.Name}"
+                : $"{p.Name.ToLowerInvariant()} = params.get(\"{p.Name}\")"));
+            lines.Add("");
+        }
+
+        lines.Add("# print() streams to the run page; result() rows also appear under Results.");
+        lines.Add("print(f\"Hello from {context.script_name}, run by {context.user}\")");
+        lines.Add("");
+        return string.Join('\n', lines);
+    }
+
+    /// <summary>A param() block matching the parameters defined so far.</summary>
+    private string PowerShellTemplate()
     {
         var lines = new List<string> { "[CmdletBinding()]", "param(" };
         var parameters = _parameters.Select(d => d.Definition).Where(p => !string.IsNullOrWhiteSpace(p.Name)).ToList();
@@ -522,6 +561,11 @@
     /// </summary>
     private void ReadParameters(string code)
     {
+        if (Language != ScriptLanguage.PowerShell)
+        {
+            return; // Python has no param() block; parameters are defined here.
+        }
+
         var result = ParamBlockReader.Read(code);
         var notes = new List<string>();
         if (result.Parameters.Count == 0)
@@ -644,7 +688,7 @@
             CategoryId = _script.CategoryId.Trim(),
             Summary = Blank(_script.Summary),
             Path = _script.Path.Trim(),
-            RunspaceProfile = Blank(_script.RunspaceProfile),
+            RunspaceProfile = Language == ScriptLanguage.PowerShell ? Blank(_script.RunspaceProfile) : null,
             Platforms = _script.Platforms,
             TimeoutMinutes = _script.TimeoutMinutes,
         };
