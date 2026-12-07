@@ -13,6 +13,9 @@ runs everything:
 
 Run one project: `dotnet test --project tests/SpecOps.E2E`.
 
+Tests of Python scripts need Python 3 (`python3`, or `python`/`py` on Windows) and skip without it. CI sets
+`SPECOPS_REQUIRE_PYTHON=1`, which makes them fail instead, so they can't silently stop running.
+
 ## Browser tests
 
 - **Chromium** is downloaded automatically on the first run (into Playwright's cache, not the repo).

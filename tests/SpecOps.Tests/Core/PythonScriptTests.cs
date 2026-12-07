@@ -1,16 +1,14 @@
-using System.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using SpecOps.Core.Execution;
 using SpecOps.Core.Scripts;
+using SpecOps.Testing;
 
 namespace SpecOps.Tests.Core;
 
 /// <summary>Python scripts run in this process; <see cref="WorkerPythonScriptTests"/> runs them through the worker.</summary>
-/// <remarks>Skipped where Python 3 isn't installed (CI has it).</remarks>
+/// <remarks>Skipped where Python 3 isn't installed, except on CI (see <see cref="TestPython"/>).</remarks>
 public class PythonScriptTests : IDisposable
 {
-    private static readonly Lazy<string?> Python = new(FindPython);
-
     private readonly DirectoryInfo _folder = Directory.CreateTempSubdirectory("specops-python-");
     private readonly ScriptRunner _runner;
 
@@ -19,7 +17,7 @@ public class PythonScriptTests : IDisposable
 
     protected PythonScriptTests(ScriptWorkerCommand? worker) =>
         _runner = new(
-            TestOptions.Create(o => o.Runner.Python = Python.Value),
+            TestOptions.Create(o => o.Runner.Python = TestPython.Command),
             NullLogger<ScriptRunner>.Instance,
             worker: worker
         );
@@ -39,44 +37,13 @@ public class PythonScriptTests : IDisposable
         }
     }
 
-    /// <summary>python3, or python on Windows, if it really is Python 3 (not the Microsoft Store placeholder).</summary>
-    private static string? FindPython()
-    {
-        foreach (var candidate in OperatingSystem.IsWindows() ? ["python", "py"] : new[] { "python3" })
-        {
-            try
-            {
-                using var process = Process.Start(
-                    new ProcessStartInfo(candidate, "--version")
-                    {
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true,
-                        UseShellExecute = false,
-                    }
-                )!;
-                var version = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
-                process.WaitForExit();
-                if (process.ExitCode == 0 && version.StartsWith("Python 3", StringComparison.Ordinal))
-                {
-                    return candidate;
-                }
-            }
-            catch (System.ComponentModel.Win32Exception)
-            {
-                // Not installed.
-            }
-        }
-
-        return null;
-    }
-
     private ScriptRunRequest Script(
         string code,
         IReadOnlyDictionary<string, object>? parameters = null,
         TimeSpan? timeout = null
     )
     {
-        Assert.SkipWhen(Python.Value is null, "Python 3 isn't installed.");
+        TestPython.Require();
         var path = Path.Combine(_folder.FullName, $"script-{Guid.NewGuid():N}.py");
         File.WriteAllText(path, code);
         return new ScriptRunRequest
@@ -270,7 +237,7 @@ public class PythonScriptTests : IDisposable
     [Fact]
     public async Task Terminal_code_runs_as_python()
     {
-        Assert.SkipWhen(Python.Value is null, "Python 3 isn't installed.");
+        TestPython.Require();
         var run = _runner.Start(
             new ScriptRunRequest
             {

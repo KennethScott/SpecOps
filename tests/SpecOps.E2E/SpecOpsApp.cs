@@ -198,6 +198,12 @@ public sealed class SpecOpsApp : IAsyncLifetime
             builder.UseSetting("SpecOps:ConfigFile", Path.Combine(dataDirectory, "specops.json"));
             builder.UseSetting("SpecOps:SeedDirectory", SamplesDirectory());
             builder.UseSetting("HttpsRedirection", "false");
+            // The interpreter the tests found (e.g. py on Windows, where python may be the Store placeholder).
+            if (SpecOps.Testing.TestPython.Command is { } python)
+            {
+                builder.UseSetting("SpecOps:Runner:Python", python);
+            }
+
             // Keep the test output readable: the server's request and run logs only when something goes wrong.
             builder.UseSetting("Serilog:MinimumLevel:Default", "Warning");
         }

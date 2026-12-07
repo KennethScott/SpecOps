@@ -28,4 +28,9 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\SpecOps.Web\SpecOps.Web.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- Finds Python 3 for the Python script tests. -->
+    <Compile Include="..\Shared\TestPython.cs" Link="Shared\TestPython.cs" />
+  </ItemGroup>
 </Project>

@@ -80,6 +80,9 @@ jobs:
 
       - name: Test (with coverage)
         shell: bash
+        # The runners have Python 3, so the Python script tests must run rather than skip.
+        env:
+          SPECOPS_REQUIRE_PYTHON: 1
         run: |
           set -o pipefail
           dotnet test --solution SpecOps.slnx --no-build --configuration Release \
