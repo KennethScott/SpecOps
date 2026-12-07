@@ -33,6 +33,16 @@ any OpenID Connect provider for sign-in, and keeps its data in SQLite.
 - **Audit log, log viewer and user management:** all in the app.
 - **Script worker:** scripts run in a separate process, so a misbehaving script can't take the web app down.
 
+## Screenshots
+
+A script running, with its generated form and every output stream:
+
+<img src="docs/images/run-output.png" width="800" alt="The Demo script's form and its live output">
+
+| Scripts                                                                | Script editor                                                                       | Terminal                                                                              |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| <img src="docs/images/scripts.png" width="260" alt="The scripts list"> | <img src="docs/images/script-editor.png" width="260" alt="Editing a Python script"> | <img src="docs/images/terminal.png" width="260" alt="Running Python in the Terminal"> |
+
 ## Getting started
 
 ### Docker (recommended)
