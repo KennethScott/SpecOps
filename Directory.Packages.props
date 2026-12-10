@@ -43,7 +43,7 @@
 
   <ItemGroup Label="Testing">
     <!-- Tests run on Microsoft.Testing.Platform (see global.json); xunit.v3 includes the runner -->
-    <PackageVersion Include="xunit.v3" Version="4.0.3" />
+    <PackageVersion Include="xunit.v3" Version="4.0.4" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="11.0.0" />
     <PackageVersion Include="bunit" Version="2.15.2" />
     <PackageVersion Include="Microsoft.Playwright" Version="1.65.2" />
