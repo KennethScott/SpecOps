@@ -21,7 +21,7 @@
     "prettier": "3.10.1",
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.74.0"
+    "typescript-eslint": "8.75.0"
   },
   "overrides": {
     "dompurify": "3.5.1"
