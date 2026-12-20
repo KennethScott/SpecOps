@@ -142,10 +142,12 @@ public sealed class ComponentTests : IDisposable
 
         var cut = _context.Render<OutputConsole>(p => p.Add(x => x.Run, run));
 
-        // Output arrives in batches; the stream chips show running totals.
+        // Output arrives in batches; the stream chips show running totals. Waiting for the run to finish too means
+        // no background render can race the clicks below.
         cut.WaitForAssertion(
             () =>
             {
+                Assert.True(run.IsFinished);
                 Assert.Contains("Output 250", Chips(cut), StringComparison.Ordinal);
                 Assert.Contains("Information 1", Chips(cut), StringComparison.Ordinal);
             },
@@ -157,6 +159,7 @@ public sealed class ComponentTests : IDisposable
         cut.Find("button[title='Hide Information']").Click();
         cut.Find("button[title^='Copy']").Click();
 
+        cut.WaitForAssertion(() => Assert.Single(copy.Invocations), TimeSpan.FromSeconds(10));
         var exported = (string)copy.Invocations.Single().Arguments[0]!;
         Assert.Contains("line 250", exported, StringComparison.Ordinal);
         Assert.DoesNotContain("note", exported, StringComparison.Ordinal);
