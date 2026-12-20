@@ -163,7 +163,10 @@ public sealed class RunHistoryTests : IDisposable
 
         Assert.Null(await service.ClearHistoryAsync(User("user-1"), null));
         Assert.Equal(1, await service.ClearHistoryAsync(admin, TimeSpan.FromDays(30)));
-        Assert.Equal([recent.Id, running.Id], (await _history.ListAsync(null, 10)).Select(r => r.Id).Order());
+        Assert.Equal(
+            new[] { recent.Id, running.Id }.Order(),
+            (await _history.ListAsync(null, 10)).Select(r => r.Id).Order()
+        );
 
         Assert.Equal(1, await service.ClearHistoryAsync(admin, null));
         Assert.Equal(running.Id, Assert.Single(await _history.ListAsync(null, 10)).Id);
