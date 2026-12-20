@@ -243,6 +243,10 @@ interpreter's environment (in Docker, see [docs/docker.md](docs/docker.md#python
 The **Runs** page lists your runs; admins see everyone's. Each run has its own page (`/runs/{id}`) with its
 parameters, output and results, live while it runs and from history afterwards. Only the person who started a run and admins can open it.
 
+Finished runs are deleted automatically after `Runner.HistoryRetention`. Admins can also delete a run from its page, or
+clear history from the Runs page (runs older than 90, 30 or 7 days, or every finished run). Queued and running runs are
+never deleted, and deletions are recorded in the audit log.
+
 ## Terminal
 
 Admins can run ad-hoc PowerShell or Python on the server from the **Terminal** page (Ctrl+Enter runs it). Every command is
@@ -254,7 +258,7 @@ SpecOps account can.
 - **Logs:** daily log files are written to `data/logs` and kept for 30 days (`SpecOps:LogRetentionDays`). Admins can
   view and download them on the **Logs** page.
 - **Audit:** the **Audit** page records sign-ins, approvals and role changes, script and Terminal runs,
-  cancellations, configuration and script file changes, credential changes and log downloads.
+  cancellations, run deletions, configuration and script file changes, credential changes and log downloads.
 
 ## How scripts run
 

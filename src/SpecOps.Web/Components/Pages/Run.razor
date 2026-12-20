@@ -1,5 +1,6 @@
 @page "/runs/{RunId:guid}"
 @inject ScriptService Scripts
+@inject NavigationManager Navigation
 
 <PageTitle>@(_run?.ScriptName ?? "Run") · SpecOps</PageTitle>
 
@@ -22,15 +23,39 @@
             Started by @_run.UserName · @_run.QueuedAt.ToLocalTime().ToString("f") · <span class="font-mono">@_run.Id</span>
         </p>
     </div>
-    @if (_run.ScriptId == ScriptService.TerminalScriptId)
-    {
-        <a href="terminal" class="btn-secondary"><Icon Name="terminal" /> Open Terminal</a>
-    }
-    else
-    {
-        <a href="scripts/@_run.ScriptId" class="btn-secondary"><Icon Name="play" /> Run again</a>
-    }
+    <div class="flex gap-2">
+        @if (_isAdmin && _run.IsFinished)
+        {
+            <button type="button" class="btn-ghost text-rose-600" @onclick="() => _confirmDelete = true" disabled="@(!RendererInfo.IsInteractive || _busy)">
+                <Icon Name="trash" /> Delete
+            </button>
+        }
+        @if (_run.ScriptId == ScriptService.TerminalScriptId)
+        {
+            <a href="terminal" class="btn-secondary"><Icon Name="terminal" /> Open Terminal</a>
+        }
+        else
+        {
+            <a href="scripts/@_run.ScriptId" class="btn-secondary"><Icon Name="play" /> Run again</a>
+        }
+    </div>
 </div>
+
+@if (_error is not null)
+{
+    <p class="mb-6 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:bg-rose-950 dark:text-rose-300" role="alert">@_error</p>
+}
+
+@if (_confirmDelete)
+{
+    <div class="mb-6 flex flex-col gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900 sm:flex-row sm:items-center sm:justify-between dark:border-rose-900 dark:bg-rose-950 dark:text-rose-200" role="alert">
+        <span>Delete this run, with its parameters, output and results? This can't be undone. The audit log keeps its record that the run happened.</span>
+        <span class="flex shrink-0 gap-2">
+            <button type="button" class="btn-danger py-1.5" @onclick="DeleteAsync" disabled="@_busy">Delete run</button>
+            <button type="button" class="btn-ghost py-1.5" @onclick="() => _confirmDelete = false">Keep</button>
+        </span>
+    </div>
+}
 
 @if (_run.Code is not null)
 {
@@ -58,6 +83,10 @@
 @code {
     private ScriptRun? _run;
     private ClaimsPrincipal _user = new();
+    private bool _isAdmin;
+    private bool _confirmDelete;
+    private bool _busy;
+    private string? _error;
 
     [Parameter]
     public Guid RunId { get; set; }
@@ -68,6 +97,7 @@
     protected override async Task OnParametersSetAsync()
     {
         _user = (await AuthState).User;
+        _isAdmin = Scripts.GetAccess(_user).IsAdmin;
         if (_run?.Id != RunId)
         {
             _run = await Scripts.FindRunAsync(_user, RunId);
@@ -79,6 +109,31 @@
         if (_run is not null)
         {
             await Scripts.CancelAsync(_user, _run.Id);
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (_run is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            if (await Scripts.DeleteRunAsync(_user, _run.Id))
+            {
+                Navigation.NavigateTo("runs");
+                return;
+            }
+
+            _error = "This run couldn't be deleted. It may still be saving; try again in a moment.";
+            _confirmDelete = false;
+        }
+        finally
+        {
+            _busy = false;
         }
     }
 }

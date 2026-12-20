@@ -31,6 +31,12 @@ public interface IScriptRunner
     /// <summary>Stops the pipeline (not just the waiting). Returns false if the run is unknown or already finished.</summary>
     bool Cancel(Guid runId);
 
+    /// <summary>True while the run is queued, running, or still being saved to run history.</summary>
+    bool IsActive(Guid runId);
+
+    /// <summary>Drops finished runs that match from memory (when they're deleted from run history). Active runs are kept.</summary>
+    int Forget(Func<ScriptRun, bool> match);
+
     /// <summary>Graceful shutdown: refuses new runs, cancels active and queued ones, and waits for them to finish.</summary>
     Task StopAsync(CancellationToken cancellationToken);
 }
@@ -147,6 +153,23 @@ public sealed partial class ScriptRunner : IScriptRunner, IDisposable
     private static string UserKey(string? userId, string userName) => userId ?? $"name:{userName}";
 
     public bool Cancel(Guid runId) => _runs.TryGetValue(runId, out var run) && run.TryCancel();
+
+    public bool IsActive(Guid runId) => _executions.ContainsKey(runId);
+
+    public int Forget(Func<ScriptRun, bool> match)
+    {
+        ArgumentNullException.ThrowIfNull(match);
+        var removed = 0;
+        foreach (var run in _runs.Values)
+        {
+            if (run.IsFinished && !_executions.ContainsKey(run.Id) && match(run) && _runs.TryRemove(run.Id, out _))
+            {
+                removed++;
+            }
+        }
+
+        return removed;
+    }
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {

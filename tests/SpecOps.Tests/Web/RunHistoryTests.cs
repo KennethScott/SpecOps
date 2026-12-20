@@ -119,7 +119,87 @@ public sealed class RunHistoryTests : IDisposable
             Record("user-2", DateTime.UtcNow.AddMinutes(-1))
         );
         using var runner = new ScriptRunner(_options, NullLogger<ScriptRunner>.Instance, history: _history);
-        var service = new ScriptService(
+        var service = Service(runner);
+
+        var mine = await service.GetRunsAsync(User("user-1"), 10);
+        var all = await service.GetRunsAsync(User("user-9", SpecOpsAuthorizer.AdminRole), 10);
+
+        var only = Assert.Single(mine);
+        Assert.NotNull(await service.FindRunAsync(User("user-1"), only.Id));
+        Assert.Null(await service.FindRunAsync(User("user-2"), only.Id));
+        Assert.Equal(["user-2", "user-1"], all.Select(r => r.UserName));
+    }
+
+    [Fact]
+    public async Task Admins_can_delete_a_finished_run_but_not_an_active_one()
+    {
+        var finished = Record("user-1", DateTime.UtcNow.AddMinutes(-2));
+        var running = Record("user-1", DateTime.UtcNow.AddMinutes(-1), status: RunStatus.Running);
+        await AddAsync(finished, running);
+        using var runner = new ScriptRunner(_options, NullLogger<ScriptRunner>.Instance, history: _history);
+        var service = Service(runner);
+        var admin = User("admin-1", SpecOpsAuthorizer.AdminRole);
+
+        Assert.False(await service.DeleteRunAsync(User("user-1"), finished.Id));
+        Assert.False(await service.DeleteRunAsync(admin, running.Id));
+        Assert.True(await service.DeleteRunAsync(admin, finished.Id));
+        Assert.False(await service.DeleteRunAsync(admin, finished.Id));
+
+        Assert.Null(await _history.FindAsync(finished.Id));
+        Assert.NotNull(await _history.FindAsync(running.Id));
+        Assert.Contains(await AuditActionsAsync(), a => a == AuditActions.RunDeleted);
+    }
+
+    [Fact]
+    public async Task Clearing_history_deletes_old_or_all_finished_runs_and_keeps_active_ones()
+    {
+        var old = Record("user-1", DateTime.UtcNow.AddDays(-40));
+        var recent = Record("user-2", DateTime.UtcNow.AddDays(-1));
+        var running = Record("user-1", DateTime.UtcNow.AddDays(-50), status: RunStatus.Running);
+        await AddAsync(old, recent, running);
+        using var runner = new ScriptRunner(_options, NullLogger<ScriptRunner>.Instance, history: _history);
+        var service = Service(runner);
+        var admin = User("admin-1", SpecOpsAuthorizer.AdminRole);
+
+        Assert.Null(await service.ClearHistoryAsync(User("user-1"), null));
+        Assert.Equal(1, await service.ClearHistoryAsync(admin, TimeSpan.FromDays(30)));
+        Assert.Equal([recent.Id, running.Id], (await _history.ListAsync(null, 10)).Select(r => r.Id).Order());
+
+        Assert.Equal(1, await service.ClearHistoryAsync(admin, null));
+        Assert.Equal(running.Id, Assert.Single(await _history.ListAsync(null, 10)).Id);
+        Assert.Equal(2, (await AuditActionsAsync()).Count(a => a == AuditActions.RunsCleared));
+    }
+
+    [Fact]
+    public async Task Deleting_a_run_also_removes_it_from_the_runners_memory()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var runner = new ScriptRunner(_options, NullLogger<ScriptRunner>.Instance, history: _history);
+        var service = Service(runner);
+        var admin = User("admin-1", SpecOpsAuthorizer.AdminRole);
+        var run = runner.Start(
+            new ScriptRunRequest
+            {
+                ScriptId = "terminal",
+                ScriptName = "Terminal",
+                Code = "'hello'",
+                UserName = "admin-1",
+                UserId = "admin-1",
+            }
+        );
+        await foreach (var _ in run.WatchAsync(ct)) { }
+        while (runner.IsActive(run.Id))
+        {
+            await Task.Delay(10, ct);
+        }
+
+        Assert.True(await service.DeleteRunAsync(admin, run.Id));
+        Assert.Null(runner.Find(run.Id));
+        Assert.Null(await service.FindRunAsync(admin, run.Id));
+    }
+
+    private ScriptService Service(IScriptRunner runner) =>
+        new(
             new ConfigurationScriptCatalog(_options),
             new SpecOpsAuthorizer(_options),
             runner,
@@ -134,13 +214,11 @@ public sealed class RunHistoryTests : IDisposable
             )
         );
 
-        var mine = await service.GetRunsAsync(User("user-1"), 10);
-        var all = await service.GetRunsAsync(User("user-9", SpecOpsAuthorizer.AdminRole), 10);
-
-        var only = Assert.Single(mine);
-        Assert.NotNull(await service.FindRunAsync(User("user-1"), only.Id));
-        Assert.Null(await service.FindRunAsync(User("user-2"), only.Id));
-        Assert.Equal(["user-2", "user-1"], all.Select(r => r.UserName));
+    private async Task<List<string>> AuditActionsAsync()
+    {
+        await using var scope = Scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SpecOpsDbContext>();
+        return await db.AuditEvents.Select(e => e.Action).ToListAsync();
     }
 
     private async Task AddAsync(params RunRecord[] records)

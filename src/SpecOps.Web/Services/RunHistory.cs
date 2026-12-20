@@ -149,6 +149,29 @@ public sealed partial class RunHistory(
             .ExecuteDeleteAsync(cancellationToken);
     }
 
+    /// <summary>Deletes a finished run. Returns false if it's missing or still active.</summary>
+    public async Task<bool> DeleteAsync(Guid runId)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SpecOpsDbContext>();
+        return await db.Runs.Where(r => r.Id == runId && r.EndedAtUtc != null).ExecuteDeleteAsync() > 0;
+    }
+
+    /// <summary>Deletes finished runs queued before <paramref name="before"/> (all of them when null). Returns how many.</summary>
+    public async Task<int> DeleteFinishedAsync(DateTimeOffset? before)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SpecOpsDbContext>();
+        var query = db.Runs.Where(r => r.EndedAtUtc != null);
+        if (before is { } cutoff)
+        {
+            var cutoffUtc = cutoff.UtcDateTime;
+            query = query.Where(r => r.QueuedAtUtc < cutoffUtc);
+        }
+
+        return await query.ExecuteDeleteAsync();
+    }
+
     private async Task WriteAsync(Guid runId, RunSnapshot snapshot, bool includeOutput)
     {
         try

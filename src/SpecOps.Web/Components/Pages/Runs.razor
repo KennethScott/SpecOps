@@ -4,12 +4,47 @@
 
 <PageTitle>Runs · SpecOps</PageTitle>
 
-<div class="mb-6">
-    <h1 class="text-2xl font-semibold tracking-tight">Runs</h1>
-    <p class="text-sm text-slate-500 dark:text-slate-400">
-        @(_isAdmin ? "Everyone's runs" : "Your runs"), newest first.
-    </p>
+<div class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div>
+        <h1 class="text-2xl font-semibold tracking-tight">Runs</h1>
+        <p class="text-sm text-slate-500 dark:text-slate-400">
+            @(_isAdmin ? "Everyone's runs" : "Your runs"), newest first.
+        </p>
+    </div>
+    @if (_isAdmin)
+    {
+        <div class="flex items-center gap-2">
+            <select class="input py-1.5" aria-label="Runs to delete" @bind="_clearDays" disabled="@(!RendererInfo.IsInteractive || _busy)">
+                <option value="90">Older than 90 days</option>
+                <option value="30">Older than 30 days</option>
+                <option value="7">Older than 7 days</option>
+                <option value="0">All finished runs</option>
+            </select>
+            <button type="button" class="btn-secondary whitespace-nowrap text-rose-600" @onclick="() => _confirmClear = true" disabled="@(!RendererInfo.IsInteractive || _busy)">
+                <Icon Name="trash" /> Clear history
+            </button>
+        </div>
+    }
 </div>
+
+@if (_confirmClear)
+{
+    <div class="mb-6 flex flex-col gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900 sm:flex-row sm:items-center sm:justify-between dark:border-rose-900 dark:bg-rose-950 dark:text-rose-200" role="alert">
+        <span>
+            Delete @(_clearDays == 0 ? "every finished run" : $"finished runs older than {_clearDays} days"), for everyone, with their output and results?
+            This can't be undone. Queued and running runs are kept, and the audit log keeps its records.
+        </span>
+        <span class="flex shrink-0 gap-2">
+            <button type="button" class="btn-danger py-1.5" @onclick="ClearAsync" disabled="@_busy">Delete runs</button>
+            <button type="button" class="btn-ghost py-1.5" @onclick="() => _confirmClear = false">Keep</button>
+        </span>
+    </div>
+}
+
+@if (_message is not null)
+{
+    <p class="mb-4 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" role="status">@_message</p>
+}
 
 @if (_runs.Count == 0)
 {
@@ -64,6 +99,10 @@ else
     private bool _isAdmin;
     private ClaimsPrincipal _user = new();
     private Timer? _refresh;
+    private int _clearDays = 90;
+    private bool _confirmClear;
+    private bool _busy;
+    private string? _message;
 
     [CascadingParameter]
     private Task<AuthenticationState> AuthState { get; set; } = default!;
@@ -92,6 +131,22 @@ else
     {
         _limit += PageSize;
         await LoadAsync();
+    }
+
+    private async Task ClearAsync()
+    {
+        _busy = true;
+        try
+        {
+            var deleted = await Scripts.ClearHistoryAsync(_user, _clearDays == 0 ? null : TimeSpan.FromDays(_clearDays));
+            _message = deleted is { } count ? $"Deleted {count} run{(count == 1 ? "" : "s")}." : null;
+            _confirmClear = false;
+            await LoadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
     }
 
     public void Dispose() => _refresh?.Dispose();

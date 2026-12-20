@@ -218,6 +218,52 @@ public sealed class ScriptService(
         return true;
     }
 
+    /// <summary>Admins only: deletes a finished run from run history. Returns false if it can't be deleted.</summary>
+    public async Task<bool> DeleteRunAsync(ClaimsPrincipal user, Guid runId)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        // Active until its final save, so the save can't bring a deleted run back.
+        if (!authorizer.GetAccess(user).IsAdmin || runner.IsActive(runId))
+        {
+            return false;
+        }
+
+        var scriptId = runner.Find(runId)?.ScriptId ?? (await history.FindAsync(runId))?.ScriptId;
+        var deleted = await history.DeleteAsync(runId);
+        var forgotten = runner.Forget(r => r.Id == runId) > 0;
+        if (!deleted && !forgotten)
+        {
+            return false;
+        }
+
+        await audit.RecordAsync(user, AuditActions.RunDeleted, $"{scriptId} {runId}");
+        return true;
+    }
+
+    /// <summary>
+    /// Admins only: deletes finished runs queued more than <paramref name="olderThan"/> ago, or all finished runs when
+    /// it's null. Active runs are kept. Returns how many were deleted, or null if the user isn't an admin.
+    /// </summary>
+    public async Task<int?> ClearHistoryAsync(ClaimsPrincipal user, TimeSpan? olderThan)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        if (!authorizer.GetAccess(user).IsAdmin)
+        {
+            return null;
+        }
+
+        DateTimeOffset? before = olderThan is { } age ? DateTimeOffset.UtcNow - age : null;
+        var deleted = await history.DeleteFinishedAsync(before);
+        // Finished runs still in memory are already saved, so they were counted above.
+        runner.Forget(r => before is null || r.QueuedAt < before);
+        await audit.RecordAsync(
+            user,
+            AuditActions.RunsCleared,
+            details: $"{deleted} run(s) {(olderThan is { } days ? $"older than {days.TotalDays:0} days" : "(all finished)")}"
+        );
+        return deleted;
+    }
+
     private async Task<StartRunResult> StartAsync(
         ClaimsPrincipal user,
         ScriptRunRequest request,
