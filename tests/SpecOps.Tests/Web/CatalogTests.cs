@@ -221,6 +221,76 @@ public sealed class CatalogTests : IDisposable
         Assert.Equal("From the database", restarted.GetDocument().Scripts[0].Name);
     }
 
+    [Fact]
+    public async Task Runner_settings_are_saved_in_the_database_and_apply_immediately()
+    {
+        await LoadAsync();
+        var admin = Get<CatalogAdmin>();
+
+        var result = await admin.ChangeAsync(Admin(), "Updated settings", doc =>
+            doc.Runner!.HistoryRetention = TimeSpan.FromDays(7)
+        );
+        var invalid = await admin.ChangeAsync(Admin(), "Bad", doc => doc.Runner!.HistoryRetention = TimeSpan.Zero);
+
+        Assert.True(result.Succeeded, string.Join("; ", result.Errors));
+        Assert.False(invalid.Succeeded);
+        var runner = Get<IOptionsMonitor<SpecOpsOptions>>().CurrentValue.Runner;
+        Assert.Equal(TimeSpan.FromDays(7), runner.HistoryRetention);
+        Assert.Equal(3, runner.MaxConcurrentRuns);
+    }
+
+    [Fact]
+    public async Task Catalogs_saved_before_runner_settings_moved_keep_using_the_files_until_saved()
+    {
+        var old = CatalogDocument.Parse(FileCatalog);
+        old.Runner = null;
+        using (var scope = _services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SpecOpsDbContext>();
+            db.CatalogVersions.Add(
+                new CatalogVersion
+                {
+                    CreatedAtUtc = DateTime.UtcNow,
+                    CreatedBy = "SpecOps",
+                    Summary = "Imported from specops.json",
+                    Json = old.ToJson(),
+                }
+            );
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        var options = await LoadAsync();
+        Assert.Equal(3, options.Runner.MaxConcurrentRuns);
+
+        var doc = Get<CatalogAdmin>().Load().Document;
+        Assert.Null(doc.Runner);
+        doc.Runner = CatalogDocument.From(options).Runner;
+        doc.Runner!.MaxConcurrentRuns = 8;
+        Assert.True(
+            (await Get<CatalogAdmin>().SaveAsync(Admin(), doc, Get<CatalogAdmin>().Version, "Settings")).Succeeded
+        );
+        Assert.Equal(8, Get<IOptionsMonitor<SpecOpsOptions>>().CurrentValue.Runner.MaxConcurrentRuns);
+    }
+
+    [Fact]
+    public async Task Imports_without_runner_settings_keep_the_current_ones()
+    {
+        await LoadAsync();
+        var admin = Get<CatalogAdmin>();
+        await admin.ChangeAsync(Admin(), "Settings", doc => doc.Runner!.MaxConcurrentRuns = 7);
+
+        var catalogOnly = FileCatalog.Replace(
+            "\"Runner\": { \"MaxConcurrentRuns\": 3 },",
+            "",
+            StringComparison.Ordinal
+        );
+        Assert.True((await admin.ImportAsync(Admin(), catalogOnly, "catalog.json")).Succeeded);
+        Assert.Equal(7, Get<IOptionsMonitor<SpecOpsOptions>>().CurrentValue.Runner.MaxConcurrentRuns);
+
+        Assert.True((await admin.ImportAsync(Admin(), FileCatalog, "specops.json")).Succeeded);
+        Assert.Equal(3, Get<IOptionsMonitor<SpecOpsOptions>>().CurrentValue.Runner.MaxConcurrentRuns);
+    }
+
     [Theory]
     [InlineData("Hello.ps1", true)]
     [InlineData("tools/Module.psm1", true)]

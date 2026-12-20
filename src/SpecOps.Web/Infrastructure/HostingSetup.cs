@@ -71,8 +71,9 @@ public static class HostingSetup
         // Don't advertise the server software (Kestrel adds this header after middleware runs).
         builder.WebHost.ConfigureKestrel(kestrel => kestrel.AddServerHeader = false);
 
-        // Runner settings (and, until the first run imports them into the database, the script catalog) live in
-        // specops.json, which reloads on change.
+        // specops.json (reloaded on change) supplies ScriptsRoot. Until the first start imports them into the database,
+        // it also supplies the catalog and runner settings; databases from before runner settings moved there keep
+        // using the file's until an admin saves them.
         builder.Configuration.AddJsonFile(paths.ConfigFile, optional: true, reloadOnChange: true);
         builder
             .Services.AddOptions<SpecOpsOptions>()
@@ -80,7 +81,7 @@ public static class HostingSetup
             .PostConfigure(o =>
                 o.ScriptsRoot = Path.GetFullPath(o.ScriptsRoot, Path.GetDirectoryName(paths.ConfigFile)!)
             );
-        // Categories, policies, runspace profiles and scripts come from the database (edited on the Admin pages).
+        // Categories, policies, runspace profiles, scripts and runner settings come from the database (Configure pages).
         builder.Services.AddSingleton<Services.CatalogStore>();
         builder.Services.AddSingleton<Services.CatalogOptionsSetup>();
         builder.Services.AddSingleton<IPostConfigureOptions<SpecOpsOptions>>(services =>

@@ -126,15 +126,15 @@ prefer `files` with your real CA for production.
 
 Everything SpecOps keeps is in the `specops-data` volume, mounted at `/data`:
 
-| Path                 | What                                                                                    |
-| -------------------- | --------------------------------------------------------------------------------------- |
-| `/data/specops.json` | Runner settings; its scripts, categories and policies are imported on first start only  |
-| `/data/scripts/`     | Your `.ps1` and `.py` files (edited under Configure; paths are relative to this folder) |
-| `/data/modules/`     | Extra PowerShell modules (see below)                                                    |
-| `/data/python/`      | Extra Python packages (see below)                                                       |
-| `/data/specops.db`   | Users, roles, configuration and its history, run history, audit log (SQLite)            |
-| `/data/logs/`        | Application logs, also on the Logs page (kept `SpecOps__LogRetentionDays`, default 30)  |
-| `/data/keys/`        | Encryption keys for sign-in cookies and stored credentials (back up with the database)  |
+| Path                 | What                                                                                                  |
+| -------------------- | ----------------------------------------------------------------------------------------------------- |
+| `/data/specops.json` | `ScriptsRoot`; its scripts, categories, policies and runner settings are imported on first start only |
+| `/data/scripts/`     | Your `.ps1` and `.py` files (edited under Configure; paths are relative to this folder)               |
+| `/data/modules/`     | Extra PowerShell modules (see below)                                                                  |
+| `/data/python/`      | Extra Python packages (see below)                                                                     |
+| `/data/specops.db`   | Users, roles, configuration and its history, run history, audit log (SQLite)                          |
+| `/data/logs/`        | Application logs, also on the Logs page (kept `SpecOps__LogRetentionDays`, default 30)                |
+| `/data/keys/`        | Encryption keys for sign-in cookies and stored credentials (back up with the database)                |
 
 To work with these files directly, bind-mount a host folder instead of the named volume, e.g.
 `./specops-data:/data` (the folder must be writable by UID 1654, the container's non-root user).

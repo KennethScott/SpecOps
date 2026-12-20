@@ -92,10 +92,10 @@ Everyone else lands on a "waiting for approval" page. Admins approve people, ass
 SpecOps keeps everything in its data directory (`data` next to the app, `/data` in Docker): the database, logs,
 Data Protection keys, `specops.json` and the scripts folder. **Back up the whole folder.**
 
-Scripts, categories, policies, runspace profiles and credentials live in the database, and admins manage them under
-**Configure**. Every change is validated before it's saved and recorded in version history. On first start, SpecOps
-imports them from `specops.json`. After that the file only supplies the `ScriptsRoot` and `Runner` settings, which take
-effect without a restart. You can import a `specops.json` again at any time under **Configure > Import & history**.
+Scripts, categories, policies, runspace profiles, credentials and runner settings live in the database, and admins
+manage them under **Configure**. Every change is validated before it's saved, recorded in version history and applied
+without a restart. On first start, SpecOps imports them from `specops.json`. After that the file only supplies
+`ScriptsRoot`. You can import a `specops.json` again at any time under **Configure > Import & history**.
 
 Invalid `specops.json` or `Auth` settings stop the app at startup with a list of problems.
 
@@ -160,7 +160,9 @@ entered again.
 
 ### Runner settings
 
-These are set under `SpecOps:Runner` in `specops.json`.
+Admins change these under **Configure > Settings**. They're part of the configuration, so they're in version history
+and in exports, and importing a file that has a `Runner` section replaces them. (Databases created before these moved
+into the app keep using `SpecOps:Runner` from `specops.json` until an admin saves the Settings page.)
 
 | Setting                   | Default      | Meaning                                               |
 | ------------------------- | ------------ | ----------------------------------------------------- |
@@ -243,7 +245,8 @@ interpreter's environment (in Docker, see [docs/docker.md](docs/docker.md#python
 The **Runs** page lists your runs; admins see everyone's. Each run has its own page (`/runs/{id}`) with its
 parameters, output and results, live while it runs and from history afterwards. Only the person who started a run and admins can open it.
 
-Finished runs are deleted automatically after `Runner.HistoryRetention`. Admins can also delete a run from its page, or
+Finished runs are deleted automatically after the history retention period (**Configure > Settings**, 90 days by
+default). Admins can also delete a run from its page, or
 clear history from the Runs page (runs older than 90, 30 or 7 days, or every finished run). Queued and running runs are
 never deleted, and deletions are recorded in the audit log.
 

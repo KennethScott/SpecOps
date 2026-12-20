@@ -106,6 +106,9 @@ public sealed class CatalogAdmin(
             return CatalogSaveResult.Fail($"{fileName} isn't valid configuration JSON: {ex.Message}");
         }
 
+        // Files without runner settings (older exports, catalog-only files) keep the current ones.
+        document.Runner ??= store.GetDocument().Runner;
+
         return await SaveAsync(
             user,
             document,

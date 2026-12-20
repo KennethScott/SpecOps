@@ -1,6 +1,7 @@
 @page "/runs"
 @implements IDisposable
 @inject ScriptService Scripts
+@inject Microsoft.Extensions.Options.IOptionsMonitor<SpecOps.Core.Configuration.SpecOpsOptions> Options
 
 <PageTitle>Runs · SpecOps</PageTitle>
 
@@ -8,7 +9,11 @@
     <div>
         <h1 class="text-2xl font-semibold tracking-tight">Runs</h1>
         <p class="text-sm text-slate-500 dark:text-slate-400">
-            @(_isAdmin ? "Everyone's runs" : "Your runs"), newest first.
+            @(_isAdmin ? "Everyone's runs" : "Your runs"), newest first. Finished runs are kept for @RetentionDays days@(_isAdmin ? "" : ".")
+            @if (_isAdmin)
+            {
+                <span> (<a href="admin/config/settings" class="underline hover:text-slate-800 dark:hover:text-slate-200">change</a>).</span>
+            }
         </p>
     </div>
     @if (_isAdmin)
@@ -103,6 +108,8 @@ else
     private bool _confirmClear;
     private bool _busy;
     private string? _message;
+
+    private string RetentionDays => Options.CurrentValue.Runner.HistoryRetention.TotalDays.ToString("0.##", System.Globalization.CultureInfo.CurrentCulture);
 
     [CascadingParameter]
     private Task<AuthenticationState> AuthState { get; set; } = default!;

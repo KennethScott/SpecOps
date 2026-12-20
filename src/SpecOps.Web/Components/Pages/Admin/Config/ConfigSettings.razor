@@ -1,0 +1,129 @@
+@page "/admin/config/settings"
+@attribute [Authorize(Policy = AuthenticationSetup.AdminPolicy)]
+@using Microsoft.Extensions.Options
+@using SpecOps.Core.Configuration
+@inject CatalogAdmin Admin
+@inject IOptionsMonitor<SpecOpsOptions> Options
+
+<PageTitle>Settings · Configure · SpecOps</PageTitle>
+
+<ConfigPage Title="Configure" Errors="_errors" Message="@_message"
+            Description="How long run history is kept, how many scripts run at once, and how scripts run. Changes apply to new runs straight away.">
+    <Actions>
+        <button type="button" class="btn-primary" @onclick="SaveAsync" disabled="@(_busy || !RendererInfo.IsInteractive)"><Icon Name="save" /> Save changes</button>
+    </Actions>
+    <ChildContent>
+        @if (_fromFile)
+        {
+            <p class="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+                These settings currently come from the Runner section of specops.json. Saving stores them in the database,
+                and after that the file's Runner section is no longer used.
+            </p>
+        }
+
+        <div class="grid gap-4">
+            <section class="card grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3">
+                <h2 class="font-semibold sm:col-span-2 lg:col-span-3">Run history</h2>
+                <Field Label="Keep run history for (days)" Help="Finished runs older than this are deleted automatically.">
+                    <input type="number" min="1" step="any" class="input" @bind="_historyDays" aria-label="History retention in days" />
+                </Field>
+            </section>
+
+            <section class="card grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3">
+                <h2 class="font-semibold sm:col-span-2 lg:col-span-3">Limits</h2>
+                <Field Label="Scripts running at once" Help="Further runs wait in a queue.">
+                    <input type="number" min="1" class="input" @bind="_runner.MaxConcurrentRuns" aria-label="Maximum concurrent runs" />
+                </Field>
+                <Field Label="Active runs per user" Help="Queued or running at the same time.">
+                    <input type="number" min="1" class="input" @bind="_runner.MaxActiveRunsPerUser" aria-label="Maximum active runs per user" />
+                </Field>
+                <Field Label="Runs per minute per user">
+                    <input type="number" min="1" class="input" @bind="_runner.MaxRunsPerMinutePerUser" aria-label="Maximum runs per minute per user" />
+                </Field>
+                <Field Label="Default time limit (minutes)" Help="For scripts that don't set their own.">
+                    <input type="number" min="1" step="any" class="input" @bind="_timeoutMinutes" aria-label="Default timeout in minutes" />
+                </Field>
+            </section>
+
+            <section class="card grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3">
+                <h2 class="font-semibold sm:col-span-2 lg:col-span-3">Output</h2>
+                <Field Label="Output lines kept per run" Help="Further output is dropped with a notice.">
+                    <input type="number" min="1" class="input" @bind="_runner.MaxOutputRecords" aria-label="Maximum output records" />
+                </Field>
+                <Field Label="Result rows kept per run" Help="For the Results view and export.">
+                    <input type="number" min="1" class="input" @bind="_runner.MaxResultRows" aria-label="Maximum result rows" />
+                </Field>
+                <Field Label="Console width" Help="Characters, for formatting PowerShell tables and lists.">
+                    <input type="number" min="40" class="input" @bind="_runner.OutputWidth" aria-label="Output width" />
+                </Field>
+            </section>
+
+            <section class="card grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3">
+                <h2 class="font-semibold sm:col-span-2 lg:col-span-3">Script languages</h2>
+                <Field Label="PowerShell execution policy" Help="Windows only; for runs without a runspace profile.">
+                    <select class="input" @bind="_executionPolicy" aria-label="Execution policy">
+                        <option value="">(keep the machine's policy)</option>
+                        @foreach (var policy in Enum.GetNames<Microsoft.PowerShell.ExecutionPolicy>())
+                        {
+                            <option value="@policy">@policy</option>
+                        }
+                    </select>
+                </Field>
+                <Field Label="Python interpreter" Help="A command on the PATH or a full path.">
+                    <input class="input font-mono" @bind="_python" placeholder="@(OperatingSystem.IsWindows() ? "python" : "python3")" aria-label="Python interpreter" />
+                </Field>
+            </section>
+        </div>
+    </ChildContent>
+</ConfigPage>
+
+@code {
+    private CatalogDocument _doc = new();
+    private long _version;
+    private RunnerOptions _runner = new();
+    private double _historyDays;
+    private double _timeoutMinutes;
+    private string _executionPolicy = "";
+    private string _python = "";
+    private bool _fromFile;
+    private IReadOnlyList<string> _errors = [];
+    private string? _message;
+    private bool _busy;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    protected override void OnInitialized() => Load();
+
+    private void Load()
+    {
+        (_doc, _version) = Admin.Load();
+        _fromFile = _doc.Runner is null;
+        // A copy of the live settings (the document's, or specops.json's when it has none), including the ones this
+        // page doesn't show, so saving keeps them.
+        _runner = CatalogDocument.From(Options.CurrentValue).Runner ?? new RunnerOptions();
+        _historyDays = _runner.HistoryRetention.TotalDays;
+        _timeoutMinutes = _runner.DefaultTimeout.TotalMinutes;
+        _executionPolicy = _runner.ExecutionPolicy ?? "";
+        _python = _runner.Python ?? "";
+    }
+
+    private async Task SaveAsync()
+    {
+        _busy = true;
+        _runner.HistoryRetention = TimeSpan.FromDays(_historyDays);
+        _runner.DefaultTimeout = TimeSpan.FromMinutes(_timeoutMinutes);
+        _runner.ExecutionPolicy = string.IsNullOrWhiteSpace(_executionPolicy) ? null : _executionPolicy;
+        _runner.Python = string.IsNullOrWhiteSpace(_python) ? null : _python.Trim();
+        _doc.Runner = _runner;
+
+        var result = await Admin.SaveAsync((await AuthState).User, _doc, _version, "Updated settings");
+        _busy = false;
+        _errors = result.Errors;
+        _message = result.Succeeded ? "Settings saved. They apply to new runs straight away." : null;
+        if (result.Succeeded)
+        {
+            Load();
+        }
+    }
+}

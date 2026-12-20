@@ -6,7 +6,7 @@ using SpecOps.Core.Security;
 namespace SpecOps.Core.Configuration;
 
 /// <summary>
-/// Everything admins manage in the app: categories, policies, runspace profiles and scripts. Stored in the database
+/// Everything admins manage in the app: categories, policies, runspace profiles, scripts and runner settings. Stored in the database
 /// as versioned JSON snapshots; the same shape as the "SpecOps" section of specops.json, so files import and export.
 /// </summary>
 public sealed class CatalogDocument
@@ -29,6 +29,12 @@ public sealed class CatalogDocument
 
     public IList<ScriptDefinition> Scripts { get; init; } = [];
 
+    /// <summary>
+    /// Runner settings. Null in catalogs saved before they moved into the database: specops.json's are used until an
+    /// admin saves them.
+    /// </summary>
+    public RunnerOptions? Runner { get; set; }
+
     [JsonIgnore]
     public bool IsEmpty => Categories.Count + Policies.Count + RunspaceProfiles.Count + Scripts.Count == 0;
 
@@ -41,6 +47,7 @@ public sealed class CatalogDocument
             Policies = [.. options.Policies],
             RunspaceProfiles = [.. options.RunspaceProfiles],
             Scripts = [.. options.Scripts],
+            Runner = options.Runner,
         }.Clone();
     }
 
@@ -53,10 +60,14 @@ public sealed class CatalogDocument
         Replace(options.Policies, copy.Policies);
         Replace(options.RunspaceProfiles, copy.RunspaceProfiles);
         Replace(options.Scripts, copy.Scripts);
+        if (copy.Runner is not null)
+        {
+            options.Runner = copy.Runner;
+        }
     }
 
     /// <summary>
-    /// The configuration this catalog would produce together with the current runner settings, for validation
+    /// The configuration this catalog would produce (with the current runner settings if it has none), for validation
     /// before it's saved.
     /// </summary>
     public SpecOpsOptions ToOptions(SpecOpsOptions current)
