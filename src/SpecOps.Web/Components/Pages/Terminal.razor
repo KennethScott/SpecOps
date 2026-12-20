@@ -10,14 +10,15 @@
     <div>
         <h1 class="text-2xl font-semibold tracking-tight">Terminal</h1>
         <p class="text-sm text-slate-500 dark:text-slate-400">
-            Run ad-hoc PowerShell or Python on the server. <kbd class="rounded border border-slate-300 px-1 text-xs dark:border-slate-700">Ctrl</kbd>+<kbd class="rounded border border-slate-300 px-1 text-xs dark:border-slate-700">Enter</kbd> runs it.
-            PowerShell runs in a fresh runspace unless you pick a profile; Python runs in its own process.
+            Run ad-hoc PowerShell, Python or Bash on the server. <kbd class="rounded border border-slate-300 px-1 text-xs dark:border-slate-700">Ctrl</kbd>+<kbd class="rounded border border-slate-300 px-1 text-xs dark:border-slate-700">Enter</kbd> runs it.
+            PowerShell runs in a fresh runspace unless you pick a profile; Python and Bash run in their own process.
         </p>
     </div>
     <div class="flex items-center gap-2">
         <select class="input w-36" value="@_language" @onchange="LanguageChangedAsync" aria-label="Language" disabled="@(IsRunning || _editor is null)">
             <option value="@ScriptLanguage.PowerShell">PowerShell</option>
             <option value="@ScriptLanguage.Python">Python</option>
+            <option value="@ScriptLanguage.Bash">Bash</option>
         </select>
         @if (_language == ScriptLanguage.PowerShell)
         {
@@ -57,6 +58,7 @@
     // The code for each language is kept separately (in this browser only), plus which language was last used.
     private const string StorageKey = "specops-terminal-code";
     private const string PythonStorageKey = "specops-terminal-code-python";
+    private const string BashStorageKey = "specops-terminal-code-bash";
     private const string LanguageKey = "specops-terminal-language";
 
     // Monaco (ES modules), bundled by esbuild from Client/editor; see Client/build-client.mjs.
@@ -74,6 +76,13 @@
         from specops import result
         print(sys.version)
         result({"System": platform.system(), "Release": platform.release(), "Machine": platform.machine()})
+        """;
+
+    private const string BashStarter = """
+        # Ad-hoc Bash. echo is Output; source specops.sh for warnings, progress and result rows.
+        source specops.sh
+        echo "$BASH_VERSION"
+        result System "$(uname -s)" Release "$(uname -r)" Machine "$(uname -m)"
         """;
 
     private enum EditorState { Loading, Ready, Failed }
@@ -138,14 +147,24 @@
         StateHasChanged();
     }
 
-    private static string KeyFor(ScriptLanguage language) => language == ScriptLanguage.Python ? PythonStorageKey : StorageKey;
+    private static string KeyFor(ScriptLanguage language) =>
+        language switch
+        {
+            ScriptLanguage.Python => PythonStorageKey,
+            ScriptLanguage.Bash => BashStorageKey,
+            _ => StorageKey,
+        };
 
     private async Task<string> SavedCodeAsync(ScriptLanguage language)
     {
         var saved = await JS.TryInvokeAsync<string?>("specops.storage.get", KeyFor(language));
         return !string.IsNullOrEmpty(saved) ? saved
-            : language == ScriptLanguage.Python ? PythonStarter
-            : Starter;
+            : language switch
+            {
+                ScriptLanguage.Python => PythonStarter,
+                ScriptLanguage.Bash => BashStarter,
+                _ => Starter,
+            };
     }
 
     /// <summary>Keeps the current code for its language, then shows the other language's code.</summary>

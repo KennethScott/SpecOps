@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text;
 using Microsoft.Extensions.Options;
 using SpecOps.Core.Configuration;
+using SpecOps.Core.Scripts;
 using SpecOps.Core.Security;
 
 namespace SpecOps.Web.Services;
@@ -10,7 +11,7 @@ namespace SpecOps.Web.Services;
 public sealed record ScriptFileInfo(string Path, long Size, DateTimeOffset Modified);
 
 /// <summary>
-/// Reads, writes, uploads and deletes script files (PowerShell and Python) under the scripts folder (ScriptsRoot) for the admin pages.
+/// Reads, writes, uploads and deletes script files (PowerShell, Python and Bash) under the scripts folder (ScriptsRoot) for the admin pages.
 /// Paths are always resolved inside that folder: anything outside it (absolute paths, "..") is refused. Admin-only
 /// and audited.
 /// </summary>
@@ -25,7 +26,7 @@ public sealed class ScriptFiles(IOptionsMonitor<SpecOpsOptions> options, ISpecOp
     /// <summary>Where Authenticode puts the signature in a signed script.</summary>
     public const string SignatureMarker = "# SIG # Begin signature block";
 
-    private static readonly string[] Extensions = [".ps1", ".psm1", ".psd1", ".py"];
+    private static readonly string[] Extensions = [".ps1", ".psm1", ".psd1", ".py", ".sh"];
 
     private static readonly StringComparison PathComparison = OperatingSystem.IsWindows()
         ? StringComparison.OrdinalIgnoreCase
@@ -107,10 +108,16 @@ public sealed class ScriptFiles(IOptionsMonitor<SpecOpsOptions> options, ISpecOp
             return error;
         }
 
-        var bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true)
-            .GetPreamble()
-            .Concat(Encoding.UTF8.GetBytes(content))
-            .ToArray();
+        // A BOM makes every PowerShell (Windows PowerShell 5.1 too) read non-ASCII text as UTF-8. Bash would run
+        // the BOM as part of the first command, and a carriage return as part of every line.
+        var bytes =
+            ScriptLanguages.FromPath(relativePath) == ScriptLanguage.Bash
+                ? Encoding.UTF8.GetBytes(ScriptText.NormalizeLineEndings(content))
+                :
+                [
+                    .. new UTF8Encoding(encoderShouldEmitUTF8Identifier: true).GetPreamble(),
+                    .. Encoding.UTF8.GetBytes(content),
+                ];
         if (bytes.Length > MaxBytes)
         {
             return "The file is too large to save from the editor (1 MB limit).";

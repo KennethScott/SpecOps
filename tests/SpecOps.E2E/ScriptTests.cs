@@ -96,6 +96,31 @@ public sealed partial class ScriptTests(SpecOpsApp app)
         });
     }
 
+    [Fact]
+    public async Task A_bash_script_gets_its_parameters_and_shows_its_streams_and_results()
+    {
+        SpecOps.Testing.TestBash.Require();
+        var page = await app.SignedInPageAsync();
+        await page.GotoInteractiveAsync("scripts/demo-bash");
+
+        await app.WithDiagnosticsAsync(page, async () =>
+        {
+            await page.GetByLabel("Message").FillAsync("Hello from Playwright; $(echo not run)");
+            await page.GetByLabel("Delay (seconds)").FillAsync("0");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Run", Exact = true }).ClickAsync();
+
+            await Expect(page.GetByText("Succeeded", new() { Exact = true })).ToBeVisibleAsync();
+            var log = page.GetByRole(AriaRole.Log);
+            await Expect(log).ToContainTextAsync("[1/3] Hello from Playwright; $(echo not run)");
+            await Expect(log).ToContainTextAsync("Hello Dev User!");
+            await Expect(log).ToContainTextAsync("This is a warning.");
+            await Expect(log).ToContainTextAsync("stderr shows as information.");
+
+            await page.GetByRole(AriaRole.Tab, new() { Name = "Results" }).ClickAsync();
+            await Expect(page.GetByRole(AriaRole.Cell, new() { Name = "Machine", Exact = true })).ToBeVisibleAsync();
+        });
+    }
+
     [GeneratedRegex("/runs/[0-9a-f-]{36}$")]
     private static partial Regex RunUrl();
 }

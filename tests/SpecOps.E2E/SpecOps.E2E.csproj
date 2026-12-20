@@ -32,5 +32,6 @@
   <ItemGroup>
     <!-- Finds Python 3 for the Python script tests. -->
     <Compile Include="..\Shared\TestPython.cs" Link="Shared\TestPython.cs" />
+    <Compile Include="..\Shared\TestBash.cs" Link="Shared\TestBash.cs" />
   </ItemGroup>
 </Project>

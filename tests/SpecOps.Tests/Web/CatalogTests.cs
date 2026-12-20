@@ -294,10 +294,11 @@ public sealed class CatalogTests : IDisposable
     [Theory]
     [InlineData("Hello.ps1", true)]
     [InlineData("tools/Module.psm1", true)]
+    [InlineData("deploy.sh", true)]
     [InlineData("../outside.ps1", false)]
     [InlineData("notes.txt", false)]
     [InlineData("", false)]
-    public async Task Script_files_must_be_powershell_inside_the_scripts_folder(string path, bool allowed)
+    public async Task Script_files_must_be_scripts_inside_the_scripts_folder(string path, bool allowed)
     {
         await LoadAsync();
         Assert.Equal(allowed, Get<ScriptFiles>().Resolve(path) is not null);
@@ -323,6 +324,33 @@ public sealed class CatalogTests : IDisposable
                 .ServiceProvider.GetRequiredService<SpecOpsDbContext>()
                 .AuditEvents.OrderBy(e => e.Id)
                 .Select(e => e.Action)
+        );
+    }
+
+    [Fact]
+    public async Task Bash_scripts_are_saved_without_a_bom_and_with_unix_line_endings()
+    {
+        await LoadAsync();
+        var files = Get<ScriptFiles>();
+
+        Assert.Null(await files.SaveAsync(Admin(), "deploy.sh", "echo one\r\necho two\r\n"));
+        Assert.Null(await files.SaveAsync(Admin(), "Other.ps1", "Write-Output 'é'"));
+
+        Assert.Equal(
+            "echo one\necho two\n"u8.ToArray(),
+            await File.ReadAllBytesAsync(
+                Path.Combine(_scripts.FullName, "deploy.sh"),
+                TestContext.Current.CancellationToken
+            )
+        );
+        Assert.Equal(
+            [0xEF, 0xBB, 0xBF],
+            (
+                await File.ReadAllBytesAsync(
+                    Path.Combine(_scripts.FullName, "Other.ps1"),
+                    TestContext.Current.CancellationToken
+                )
+            )[..3]
         );
     }
 

@@ -69,8 +69,11 @@
                         }
                     </select>
                 </Field>
-                <Field Label="Python interpreter" Help="A command on the PATH or a full path.">
+                <Field Label="Python" Help="A command on the PATH or a full path.">
                     <input class="input font-mono" @bind="_python" placeholder="@(OperatingSystem.IsWindows() ? "python" : "python3")" aria-label="Python interpreter" />
+                </Field>
+                <Field Label="Bash" Help="A command on the PATH or a full path. On Windows, Git Bash is used when it's installed.">
+                    <input class="input font-mono" @bind="_bash" placeholder="@(OperatingSystem.IsWindows() ? @"C:\Program Files\Git\bin\bash.exe" : "bash")" aria-label="Bash interpreter" />
                 </Field>
             </section>
         </div>
@@ -85,6 +88,7 @@
     private double _timeoutMinutes;
     private string _executionPolicy = "";
     private string _python = "";
+    private string _bash = "";
     private bool _fromFile;
     private IReadOnlyList<string> _errors = [];
     private string? _message;
@@ -106,6 +110,7 @@
         _timeoutMinutes = _runner.DefaultTimeout.TotalMinutes;
         _executionPolicy = _runner.ExecutionPolicy ?? "";
         _python = _runner.Python ?? "";
+        _bash = _runner.Bash ?? "";
     }
 
     private async Task SaveAsync()
@@ -115,6 +120,7 @@
         _runner.DefaultTimeout = TimeSpan.FromMinutes(_timeoutMinutes);
         _runner.ExecutionPolicy = string.IsNullOrWhiteSpace(_executionPolicy) ? null : _executionPolicy;
         _runner.Python = string.IsNullOrWhiteSpace(_python) ? null : _python.Trim();
+        _runner.Bash = string.IsNullOrWhiteSpace(_bash) ? null : _bash.Trim();
         _doc.Runner = _runner;
 
         var result = await Admin.SaveAsync((await AuthState).User, _doc, _version, "Updated settings");

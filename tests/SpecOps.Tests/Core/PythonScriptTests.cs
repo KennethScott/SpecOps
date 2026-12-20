@@ -275,7 +275,9 @@ public class PythonScriptTests : IDisposable
         var records = await CompleteAsync(run);
 
         Assert.Equal(RunStatus.Failed, run.Status);
-        Assert.Contains(Lines(records, OutputKind.Error), l => l.Contains("Runner:Python", StringComparison.Ordinal));
+        Assert.Contains(Lines(records, OutputKind.Error), l =>
+            l.Contains("Python interpreter", StringComparison.Ordinal)
+        );
     }
 }
 

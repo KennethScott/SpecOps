@@ -18,7 +18,7 @@ const outdir = path.join(wwwroot, 'lib/editor');
 
 /**
  * "monaco-lean": Monaco's own editor.main.js minus the ~80 language definitions and the TypeScript/CSS/HTML/JSON
- * language services, plus PowerShell and Python. Derived from editor.main.js so editor features stay in sync with Monaco updates.
+ * language services, plus PowerShell, Python and shell. Derived from editor.main.js so editor features stay in sync with Monaco updates.
  */
 const monacoLean = {
   name: 'monaco-lean',
@@ -36,6 +36,7 @@ const monacoLean = {
         );
       kept.push("import '../languages/definitions/powershell/register.js';");
       kept.push("import '../languages/definitions/python/register.js';");
+      kept.push("import '../languages/definitions/shell/register.js';");
       return { contents: kept.join('\n'), resolveDir: monacoEditorDir, loader: 'js' };
     });
   },

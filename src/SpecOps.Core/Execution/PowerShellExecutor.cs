@@ -31,7 +31,8 @@ internal sealed record ExecutionSettings(
     string? ExecutionPolicy,
     int OutputWidth,
     int MaxResultRows,
-    string PythonCommand
+    string PythonCommand,
+    string? BashCommand
 );
 
 /// <summary>Runs a script and reports its progress. Must always bring the run to a final status, and never throw.</summary>

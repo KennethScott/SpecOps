@@ -130,6 +130,28 @@
         ]
       },
       {
+        "Id": "demo-bash",
+        "Name": "Demo (Bash)",
+        "CategoryId": "demo",
+        "Summary": "A Bash script: parameters, output streams, progress, result rows and cancellation.",
+        "Path": "Demo.sh",
+        "Parameters": [
+          { "Name": "Message", "Type": "Text", "Required": true, "Default": "Hello from Bash" },
+          { "Name": "Count", "Label": "Steps", "Type": "Range", "Min": 1, "Max": 10, "Step": 1, "Default": "3" },
+          { "Name": "When", "Type": "Date" },
+          {
+            "Name": "Environment",
+            "Type": "Select",
+            "Options": [
+              { "Value": "dev", "Label": "Development" },
+              { "Value": "prod", "Label": "Production" }
+            ]
+          },
+          { "Name": "IncludeErrors", "Label": "Include errors", "Type": "Checkbox" },
+          { "Name": "DelaySeconds", "Label": "Delay (seconds)", "Type": "Number", "Min": 0, "Max": 120, "Default": "2" }
+        ]
+      },
+      {
         "Id": "system-info",
         "Name": "System info",
         "CategoryId": "server",

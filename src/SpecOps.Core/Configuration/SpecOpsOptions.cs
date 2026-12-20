@@ -77,4 +77,31 @@ public sealed class RunnerOptions
 
     internal string PythonCommand =>
         string.IsNullOrWhiteSpace(Python) ? (OperatingSystem.IsWindows() ? "python" : "python3") : Python;
+
+    /// <summary>
+    /// The bash for .sh scripts: a command on the PATH or a full path. Null uses <c>bash</c>, or on Windows Git Bash
+    /// when it's installed in the usual place (never System32's bash.exe, which starts WSL).
+    /// </summary>
+    public string? Bash { get; set; }
+
+    internal string? BashCommand =>
+        !string.IsNullOrWhiteSpace(Bash) ? Bash
+        : !OperatingSystem.IsWindows() ? "bash"
+        : GitBash();
+
+    private static string? GitBash()
+    {
+        foreach (
+            var root in new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 }
+        )
+        {
+            var path = Path.Combine(Environment.GetFolderPath(root), "Git", "bin", "bash.exe");
+            if (File.Exists(path))
+            {
+                return path;
+            }
+        }
+
+        return null;
+    }
 }

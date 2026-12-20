@@ -1,7 +1,7 @@
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 
-@* The Monaco PowerShell/Python editor (lazy-loaded ES module bundle, see Client/editor). Ctrl/Cmd+S raises OnSave. *@
+@* The Monaco PowerShell/Python/shell editor (lazy-loaded ES module bundle, see Client/editor). Ctrl/Cmd+S raises OnSave. *@
 <div class="relative">
     <div @ref="_host" class="@HeightClass"></div>
     @if (_state != EditorState.Ready)
@@ -31,7 +31,7 @@
     [Parameter]
     public EventCallback OnSave { get; set; }
 
-    /// <summary>The script's language; follows changes (a .ps1 renamed to .py, say).</summary>
+    /// <summary>The script's language; follows changes (a .ps1 renamed to .sh, say).</summary>
     [Parameter]
     public ScriptLanguage Language { get; set; }
 
@@ -111,7 +111,13 @@
         }
     }
 
-    public static string MonacoLanguage(ScriptLanguage language) => language == ScriptLanguage.Python ? "python" : "powershell";
+    public static string MonacoLanguage(ScriptLanguage language) =>
+        language switch
+        {
+            ScriptLanguage.Python => "python",
+            ScriptLanguage.Bash => "shell",
+            _ => "powershell",
+        };
 
     /// <summary>Ctrl/Cmd+S in the editor.</summary>
     [JSInvokable]

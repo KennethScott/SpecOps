@@ -204,6 +204,11 @@ public sealed class SpecOpsApp : IAsyncLifetime
                 builder.UseSetting("SpecOps:Runner:Python", python);
             }
 
+            if (SpecOps.Testing.TestBash.Command is { } bash)
+            {
+                builder.UseSetting("SpecOps:Runner:Bash", bash);
+            }
+
             // Keep the test output readable: the server's request and run logs only when something goes wrong.
             builder.UseSetting("Serilog:MinimumLevel:Default", "Warning");
         }

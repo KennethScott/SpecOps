@@ -12,5 +12,7 @@
   <ItemGroup>
     <!-- The specops module Python scripts import; put on PYTHONPATH by PythonExecutor. -->
     <None Include="Python/specops.py" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The helper Bash scripts source; its folder is put first on PATH by BashExecutor. -->
+    <None Include="Bash/specops.sh" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

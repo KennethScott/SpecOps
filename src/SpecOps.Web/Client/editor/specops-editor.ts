@@ -1,4 +1,4 @@
-// The code editor (Terminal and script pages): Monaco (ES modules), PowerShell and Python only.
+// The code editor (Terminal and script pages): Monaco (ES modules), PowerShell, Python and shell only.
 // Loaded on demand from Blazor: import('./lib/editor/specops-editor.js').
 import * as monaco from 'monaco-lean';
 
@@ -19,7 +19,7 @@ const themeFor = (dark: boolean): string => (dark ? 'vs-dark' : 'vs');
 export interface EditorHandle {
   getValue(): string;
   setValue(text: string): void;
-  /** 'powershell' or 'python'. */
+  /** 'powershell', 'python' or 'shell'. */
   setLanguage(language: string): void;
   focus(): void;
   dispose(): void;

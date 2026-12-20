@@ -233,7 +233,8 @@ public sealed partial class ScriptRunner : IScriptRunner, IDisposable
             options.ExecutionPolicy,
             options.OutputWidth,
             options.MaxResultRows,
-            options.PythonCommand
+            options.PythonCommand,
+            options.BashCommand
         );
         await _executor.ExecuteAsync(run.Id, request, settings, run).ConfigureAwait(false);
         LogRunFinished(run.Id, run.ScriptId, run.Status, run.ErrorCount);

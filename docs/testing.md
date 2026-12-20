@@ -13,8 +13,9 @@ runs everything:
 
 Run one project: `dotnet test --project tests/SpecOps.E2E`.
 
-Tests of Python scripts need Python 3 (`python3`, or `python`/`py` on Windows) and skip without it. CI sets
-`SPECOPS_REQUIRE_PYTHON=1`, which makes them fail instead, so they can't silently stop running.
+Tests of Python scripts need Python 3 (`python3`, or `python`/`py` on Windows), and tests of Bash scripts need bash
+(Git Bash on Windows). They skip without them. CI sets `SPECOPS_REQUIRE_PYTHON=1` and `SPECOPS_REQUIRE_BASH=1`,
+which make them fail instead, so they can't silently stop running.
 
 ## Browser tests
 

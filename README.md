@@ -5,7 +5,7 @@
 <img src="docs/images/banner.png" width="800">
 <br/><br/>
 
-SpecOps is a web app that hosts your **PowerShell 7** and **Python 3** scripts so other people, especially non-technical staff, can run
+SpecOps is a web app that hosts your **PowerShell 7**, **Python 3** and **Bash** scripts so other people, especially non-technical staff, can run
 them safely. Admins add a script, describe its parameters, and decide who can run it. Users pick the script, fill in a
 generated form, and watch the output live.
 
@@ -20,7 +20,7 @@ any OpenID Connect provider for sign-in, and keeps its data in SQLite.
 - **Forms generated from parameters:** text, text area, number, range slider, date, time, date and time, email,
   password, drop-down, checkbox and stored credential, with required fields, min/max, regex patterns and suggestions.
 - **Live output:** every PowerShell stream (output, errors, warnings, information, verbose, debug, progress) streams
-  to the browser as it happens, and Python scripts get the same streams through a small helper module. Refreshing the page or reconnecting loses nothing, and runs can be cancelled.
+  to the browser as it happens, and Python and Bash scripts get the same streams through a small helper. Refreshing the page or reconnecting loses nothing, and runs can be cancelled.
 - **Results:** objects a script outputs are also shown as sortable, filterable tables and can be exported to CSV or JSON.
 - **Run history:** every run (who, when, parameters, status, output and results) is kept in the database, 90 days
   by default.
@@ -29,7 +29,7 @@ any OpenID Connect provider for sign-in, and keeps its data in SQLite.
 - **Admin pages in the browser:** scripts, parameters, `.ps1` and `.py` code (Monaco editor), script file uploads, categories,
   policies, runspace profiles and credentials. Includes JSON import/export and version history with restore.
 - **Credential vault:** service-account passwords are stored encrypted, and scripts receive them as a `PSCredential`.
-- **Terminal:** admins can run ad-hoc PowerShell or Python on the server. Every command is logged in full.
+- **Terminal:** admins can run ad-hoc PowerShell, Python or Bash on the server. Every command is logged in full.
 - **Audit log, log viewer and user management:** all in the app.
 - **Script worker:** scripts run in a separate process, so a misbehaving script can't take the web app down.
 
@@ -57,7 +57,7 @@ scripts, PowerShell modules and Python packages, backups, and reaching Active Di
 
 ### Develop or run on Windows
 
-You need the .NET 11 SDK and Node.js 22+ (for the Tailwind and editor builds), plus Python 3 for Python scripts.
+You need the .NET 11 SDK and Node.js 22+ (for the Tailwind and editor builds), plus Python 3 for Python scripts. Bash scripts on Windows use Git Bash.
 
 ```bash
 dotnet run --project src/SpecOps.Web --launch-profile http
@@ -106,7 +106,7 @@ Invalid `specops.json` or `Auth` settings stop the app at startup with a list of
 | `Id`              | Unique id, used in the script's URL (`/scripts/{Id}`).                                                        |
 | `Name`, `Summary` | What users see.                                                                                               |
 | `CategoryId`      | The category the script belongs to; policies grant access by category.                                        |
-| `Path`            | The `.ps1` or `.py` file, relative to `ScriptsRoot` (or absolute). The extension picks the language.          |
+| `Path`            | The `.ps1`, `.py` or `.sh` file, relative to `ScriptsRoot` (or absolute). The extension picks the language.   |
 | `Parameters`      | The form fields (below).                                                                                      |
 | `RunspaceProfile` | A warm runspace pool to run in (PowerShell only). Without one, every run gets a fresh, isolated runspace.     |
 | `Platforms`       | `Windows`, `Linux` and/or `MacOS` (default: any). Scripts that can't run on this host are shown but disabled. |
@@ -115,7 +115,7 @@ Invalid `specops.json` or `Auth` settings stop the app at startup with a list of
 ### Parameters
 
 For PowerShell, each parameter's `Name` must match the script's `param()` block; admins can also create the parameter
-list from that block in the editor. Python scripts read them as `params.Name`.
+list from that block in the editor. Python scripts read them as `params.Name`, and Bash scripts as `$PARAM_Name`.
 
 | Field                                 | Meaning                                                                                                                       |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -131,7 +131,7 @@ list from that block in the editor. Python scripts read them as `params.Name`.
 Values are validated on the server and passed to the script with their proper types: `Number` as `int` or `double`,
 `Date` and `DateTime` as `DateTime`, `Time` as `TimeSpan`, `Checkbox` as `bool` (it works with `[switch]`), and
 `Credential` as `PSCredential`. Python gets the equivalents: `int` or `float`, `datetime`, `time` (or `timedelta`),
-`bool`, and a credential with `.username` and `.password`.
+`bool`, and a credential with `.username` and `.password`. Bash gets text: see [Bash scripts](#bash-scripts).
 
 ### Policies
 
@@ -176,6 +176,7 @@ into the app keep using `SpecOps:Runner` from `specops.json` until an admin save
 | `OutputWidth`             | 160          | Console width used to format tables and lists.        |
 | `ExecutionPolicy`         | RemoteSigned | PowerShell execution policy (Windows).                |
 | `Python`                  | `python3`    | The Python interpreter (`python` on Windows).         |
+| `Bash`                    | `bash`       | The bash for `.sh` scripts (Git Bash on Windows).     |
 
 ## Writing scripts
 
@@ -240,6 +241,45 @@ exception, fails the run. Cancelling or timing out kills the process and anythin
 interpreter's environment (in Docker, see [docs/docker.md](docs/docker.md#python-packages)). See
 [samples/scripts/Demo.py](samples/scripts/Demo.py).
 
+### Bash scripts
+
+A `.sh` script runs as `bash script.sh` in its own process, in the script's folder. Parameters arrive as environment
+variables named `PARAM_<Name>`, never as part of the command line, so a value like `$(rm -rf /)` is just text. Quote
+them (`"$PARAM_Name"`) as you would any variable. `source specops.sh` (always on the `PATH`) adds SpecOps's other
+streams:
+
+```bash
+set -euo pipefail
+source specops.sh
+
+echo "Resetting $PARAM_UserName for $SPECOPS_USER"   # Output
+warning "Account was locked"                         # also information, verbose, debug
+progress "Resetting" "step 1 of 2" 50
+result Name "$PARAM_UserName" Locked false           # a row for Results and export
+result "$(jq -c '.[0]' accounts.json)"               # ... or one JSON object per call
+```
+
+| Bash                                         | Shown as                                           |
+| -------------------------------------------- | -------------------------------------------------- |
+| `echo`, anything on stdout                   | Output                                             |
+| stderr                                       | Information                                        |
+| `warning`, `verbose`, `debug`, `information` | Their stream                                       |
+| `error`                                      | Error; the run finishes as "completed with errors" |
+| `progress ACTIVITY [STATUS] [PERCENT]`       | Progress                                           |
+| `result [--type TYPE] NAME VALUE...`         | Results (one table per type)                       |
+
+Every value is text: numbers as `42` or `0.5`, checkboxes as `true` or `false`, dates as `2026-12-20` and date-times
+as `2026-12-20T14:30:00`, times as `14:30:00`. Optional parameters left empty aren't set, so use `${PARAM_Name-}`
+with `set -u`. A credential parameter sets `PARAM_<Name>_USERNAME` and `PARAM_<Name>_PASSWORD` (and `PARAM_<Name>`
+to the user name). The run context is in `SPECOPS_USER`, `SPECOPS_CLIENT_IP`, `SPECOPS_RUN_ID`, `SPECOPS_SCRIPT_ID`
+and `SPECOPS_SCRIPT_NAME`.
+
+A non-zero exit code fails the run; cancelling or timing out kills the script and anything it started. Scripts saved
+from the editor get Unix line endings. Uploads are stored as they are, so save them with LF line endings: bash
+reads a Windows line ending as part of the command. On Windows, SpecOps uses Git Bash; set the Bash interpreter
+under **Configure > Settings** to use another. It never uses System32's `bash.exe`, which runs scripts in WSL. See
+[samples/scripts/Demo.sh](samples/scripts/Demo.sh).
+
 ## Runs and history
 
 The **Runs** page lists your runs; admins see everyone's. Each run has its own page (`/runs/{id}`) with its
@@ -252,7 +292,7 @@ never deleted, and deletions are recorded in the audit log.
 
 ## Terminal
 
-Admins can run ad-hoc PowerShell or Python on the server from the **Terminal** page (Ctrl+Enter runs it). Every command is
+Admins can run ad-hoc PowerShell, Python or Bash on the server from the **Terminal** page (Ctrl+Enter runs it). Every command is
 written to the log and the audit log in full. Give the Admin role carefully: the Terminal can do anything the
 SpecOps account can.
 
@@ -269,7 +309,7 @@ Scripts run in a separate **script worker** process, not in the web app. A scrip
 example `[Environment]::Exit()` or a faulty native module), or leaks memory, fails only the runs active in that worker.
 The web app keeps going, and the next run starts a new worker.
 
-Python scripts are started by the worker as their own processes, so they're isolated from it as well.
+Python and Bash scripts are started by the worker as their own processes, so they're isolated from it as well.
 
 The worker is the same app started with `--script-worker`, under the same account and environment, so scripts can
 reach exactly what the SpecOps account can. Its log goes into the web app's log, and it exits when the web app stops.

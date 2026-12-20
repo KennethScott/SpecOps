@@ -143,7 +143,7 @@ public sealed partial class SpecOpsOptionsValidator : IValidateOptions<SpecOpsOp
 
             if (
                 !string.IsNullOrWhiteSpace(script.RunspaceProfile)
-                && ScriptLanguages.FromPath(script.Path) == ScriptLanguage.Python
+                && ScriptLanguages.FromPath(script.Path) != ScriptLanguage.PowerShell
             )
             {
                 errors.Add($"{label}: runspace profiles only apply to PowerShell scripts.");

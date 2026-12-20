@@ -181,6 +181,18 @@ Windows needed).
   docker build --build-arg PIP_PACKAGES="requests ldap3 pyvmomi msgraph-sdk" -t specops .
   ```
 
+### Bash tools
+
+Bash scripts run with the image's bash and the usual Ubuntu tools (`curl`, `sed`, `awk`, `grep`...). For more, such
+as `jq` or `openssh-client`, build your own image on top of it:
+
+```dockerfile
+FROM ghcr.io/kennethscott/specops:latest
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends jq openssh-client && rm -rf /var/lib/apt/lists/*
+USER $APP_UID
+```
+
 ## Active Directory and other Windows-only scripts
 
 The container runs PowerShell 7 on Linux, so Windows-only modules such as **ActiveDirectory**, GroupPolicy, DNS

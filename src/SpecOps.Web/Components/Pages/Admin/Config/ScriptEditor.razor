@@ -57,10 +57,10 @@
                 </Field>
                 <Field Label="File" Help="Relative to the scripts folder. Pick one, type a new name (created when you save), or upload one.">
                     <div class="flex gap-2">
-                        <input class="input font-mono" list="script-files" @bind="_script.Path" @bind:after="PathChangedAsync" placeholder="ResetPassword.ps1 or report.py" aria-label="File" />
-                        <label class="btn-secondary shrink-0 cursor-pointer" title="Upload a .ps1 or .py file into the scripts folder and use it for this script">
+                        <input class="input font-mono" list="script-files" @bind="_script.Path" @bind:after="PathChangedAsync" placeholder="ResetPassword.ps1, report.py or backup.sh" aria-label="File" />
+                        <label class="btn-secondary shrink-0 cursor-pointer" title="Upload a .ps1, .py or .sh file into the scripts folder and use it for this script">
                             <Icon Name="upload" /> Upload
-                            <InputFile OnChange="UploadAsync" accept=".ps1,.py" class="sr-only" aria-label="Upload script file" />
+                            <InputFile OnChange="UploadAsync" accept=".ps1,.py,.sh" class="sr-only" aria-label="Upload script file" />
                         </label>
                     </div>
                     <datalist id="script-files">
@@ -89,8 +89,8 @@
                 }
                 else
                 {
-                    <Field Label="Language" Help="Each run starts its own Python process.">
-                        <p class="pt-2 text-sm">Python</p>
+                    <Field Label="Language" Help="@($"Each run starts its own {Language} process.")">
+                        <p class="pt-2 text-sm">@Language</p>
                     </Field>
                 }
                 <Field Label="Time limit (minutes)" Help="Leave empty for the default.">
@@ -116,7 +116,12 @@
                         <h2 class="font-semibold">Parameters</h2>
                         <p class="text-sm text-slate-500 dark:text-slate-400">
                             Form fields shown before a run.
-                            @(Language == ScriptLanguage.Python ? "The script reads them as params.Name." : "Names must match the script's param() block.")
+                            @(Language switch
+                            {
+                                ScriptLanguage.Python => "The script reads them as params.Name.",
+                                ScriptLanguage.Bash => "The script reads them as $PARAM_Name.",
+                                _ => "Names must match the script's param() block.",
+                            })
                         </p>
                     </div>
                     <div class="flex gap-2">
@@ -262,7 +267,7 @@
             {
                 <p class="mb-2 text-sm text-slate-500 dark:text-slate-400">
                     @(_fileExists ? "Editing" : "New file:") <span class="font-mono">@_script.Path</span> in the scripts folder. Ctrl/Cmd+S saves.
-                    <span class="whitespace-nowrap">@(Language == ScriptLanguage.Python ? "context.user" : "$SpecOps.User")</span> is the signed-in user.
+                    <span class="whitespace-nowrap">@(Language switch { ScriptLanguage.Python => "context.user", ScriptLanguage.Bash => "$SPECOPS_USER", _ => "$SpecOps.User" })</span> is the signed-in user.
                 </p>
                 @if (_loadedCode.Contains(ScriptFiles.SignatureMarker, StringComparison.Ordinal))
                 {
@@ -283,7 +288,7 @@
                     }
                     else
                     {
-                        <text><span class="font-mono">@_script.Path</span> isn't a script file (.ps1 or .py) inside the scripts folder (@Files.Root), so it can't be edited here. Edit it on the server, or move it into the scripts folder.</text>
+                        <text><span class="font-mono">@_script.Path</span> isn't a script file (.ps1, .py or .sh) inside the scripts folder (@Files.Root), so it can't be edited here. Edit it on the server, or move it into the scripts folder.</text>
                     }
                 </p>
             }
@@ -414,7 +419,33 @@
     private ScriptLanguage Language => ScriptLanguages.FromPath(_script.Path);
 
     /// <summary>A new file's starting point, reading the parameters defined so far.</summary>
-    private string Template() => Language == ScriptLanguage.Python ? PythonTemplate() : PowerShellTemplate();
+    private string Template() =>
+        Language switch
+        {
+            ScriptLanguage.Python => PythonTemplate(),
+            ScriptLanguage.Bash => BashTemplate(),
+            _ => PowerShellTemplate(),
+        };
+
+    private string BashTemplate()
+    {
+        var lines = new List<string> { "#!/usr/bin/env bash", "set -euo pipefail", "source specops.sh", "" };
+        var parameters = _parameters.Select(d => d.Definition).Where(p => !string.IsNullOrWhiteSpace(p.Name)).ToList();
+        if (parameters.Count > 0)
+        {
+            lines.Add("# Parameters are PARAM_<Name> environment variables (always text). Credentials also have");
+            lines.Add("# PARAM_<Name>_USERNAME and PARAM_<Name>_PASSWORD. Optional ones are unset when left empty.");
+            lines.AddRange(parameters.Select(p => p.Required
+                ? $"{p.Name.ToLowerInvariant()}=\"$PARAM_{p.Name}\""
+                : $"{p.Name.ToLowerInvariant()}=\"${{PARAM_{p.Name}-}}\""));
+            lines.Add("");
+        }
+
+        lines.Add("# echo streams to the run page; result rows also appear under Results.");
+        lines.Add("echo \"Hello from $SPECOPS_SCRIPT_NAME, run by $SPECOPS_USER\"");
+        lines.Add("");
+        return string.Join('\n', lines);
+    }
 
     private string PythonTemplate()
     {
@@ -563,7 +594,7 @@
     {
         if (Language != ScriptLanguage.PowerShell)
         {
-            return; // Python has no param() block; parameters are defined here.
+            return; // Only PowerShell has a param() block; other languages' parameters are defined here.
         }
 
         var result = ParamBlockReader.Read(code);
