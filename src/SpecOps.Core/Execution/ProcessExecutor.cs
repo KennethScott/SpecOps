@@ -120,6 +120,8 @@ internal abstract partial class ProcessExecutor : IScriptExecutor
                 StartInfo = StartInfo(interpreter, scriptPath, request.ScriptPath is not null),
             };
             Configure(process.StartInfo, scriptPath, runId, request);
+            // The run's folder for files to download from the run page; empty when there isn't one.
+            process.StartInfo.Environment["SPECOPS_OUTPUT_DIR"] = settings.OutputPath ?? "";
             process.OutputDataReceived += (_, e) => OnOutput(run, e.Data, settings.MaxResultRows);
             process.ErrorDataReceived += (_, e) =>
             {
@@ -219,6 +221,7 @@ internal abstract partial class ProcessExecutor : IScriptExecutor
             }
         }
 
+        RunOutputs.Finish(settings.OutputPath, settings.MaxOutputFileBytes, run);
         run.Append(OutputKind.System, $"Finished: {status} in {_time.GetElapsedTime(started):hh\\:mm\\:ss\\.f}.");
         run.Complete(status);
     }

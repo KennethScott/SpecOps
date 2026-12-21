@@ -4,7 +4,9 @@ SpecOps passes the parameters and the run context to the specops module:
 params.Name (or params["Name"]), context.user, context.client_ip, context.run_id, context.script_id, context.script_name.
 """
 
+import csv
 import logging
+import os
 import platform
 import sys
 import time
@@ -42,6 +44,12 @@ result(
     ],
     type_name="Environment",
 )
+
+# Files written to context.output_dir can be downloaded from the run page.
+with open(os.path.join(context.output_dir, "environment.csv"), "w", newline="", encoding="utf-8") as f:
+    csv.writer(f).writerows(
+        [["Name", "Value"], ["Python", platform.python_version()], ["Machine", platform.machine()]]
+    )
 
 if params.get("IncludeErrors"):
     error("A reported error: the script keeps going, and the run finishes as completed with errors.")

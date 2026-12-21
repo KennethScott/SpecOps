@@ -26,7 +26,8 @@ public sealed class ScriptService(
     IScriptRunner runner,
     AuditLog audit,
     RunHistory history,
-    CredentialVault vault
+    CredentialVault vault,
+    RunFiles? files = null
 )
 {
     public const string TerminalScriptId = "terminal";
@@ -236,6 +237,8 @@ public sealed class ScriptService(
             return false;
         }
 
+        files?.Delete(runId);
+
         await audit.RecordAsync(user, AuditActions.RunDeleted, $"{scriptId} {runId}");
         return true;
     }
@@ -256,6 +259,11 @@ public sealed class ScriptService(
         var deleted = await history.DeleteFinishedAsync(before);
         // Finished runs still in memory are already saved, so they were counted above.
         runner.Forget(r => before is null || r.QueuedAt < before);
+        if (files is not null)
+        {
+            await files.DeleteOrphansAsync();
+        }
+
         await audit.RecordAsync(
             user,
             AuditActions.RunsCleared,

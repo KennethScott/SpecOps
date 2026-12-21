@@ -22,6 +22,8 @@ any OpenID Connect provider for sign-in, and keeps its data in SQLite.
 - **Live output:** every PowerShell stream (output, errors, warnings, information, verbose, debug, progress) streams
   to the browser as it happens, and Python and Bash scripts get the same streams through a small helper. Refreshing the page or reconnecting loses nothing, and runs can be cancelled.
 - **Results:** objects a script outputs are also shown as sortable, filterable tables and can be exported to CSV or JSON.
+- **Output files:** files a script writes to its run's output folder (a CSV report, a log bundle) can be downloaded
+  from the run page, one at a time or all together as a zip.
 - **Run history:** every run (who, when, parameters, status, output and results) is kept in the database, 90 days
   by default.
 - **Access control:** policies map roles and identity-provider groups to script categories. New users wait for an
@@ -90,7 +92,8 @@ Everyone else lands on a "waiting for approval" page. Admins approve people, ass
 ## Configuration
 
 SpecOps keeps everything in its data directory (`data` next to the app, `/data` in Docker): the database, logs,
-Data Protection keys, `specops.json` and the scripts folder. **Back up the whole folder.**
+Data Protection keys, `specops.json`, the scripts folder and runs' output files (`runs`). **Back up the whole
+folder.**
 
 Scripts, categories, policies, runspace profiles, credentials and runner settings live in the database, and admins
 manage them under **Configure**. Every change is validated before it's saved, recorded in version history and applied
@@ -173,6 +176,7 @@ into the app keep using `SpecOps:Runner` from `specops.json` until an admin save
 | `HistoryRetention`        | 90 days      | How long run history is kept.                         |
 | `MaxOutputRecords`        | 50,000       | Output lines kept per run.                            |
 | `MaxResultRows`           | 10,000       | Objects kept per run for the Results view and export. |
+| `MaxOutputFilesMegabytes` | 100          | Output files a run can keep, in total.                |
 | `OutputWidth`             | 160          | Console width used to format tables and lists.        |
 | `ExecutionPolicy`         | RemoteSigned | PowerShell execution policy (Windows).                |
 | `Python`                  | `python3`    | The Python interpreter (`python` on Windows).         |
@@ -203,15 +207,32 @@ finish it as "completed with errors".
 
 Each script also gets a `$SpecOps` variable describing the run:
 
-| Property              | Value                             |
-| --------------------- | --------------------------------- |
-| `$SpecOps.RunId`      | The run's id (also in its URL).   |
-| `$SpecOps.ScriptId`   | The script's id.                  |
-| `$SpecOps.ScriptName` | The script's name.                |
-| `$SpecOps.User`       | Who started the run.              |
-| `$SpecOps.ClientIp`   | The address they started it from. |
+| Property              | Value                              |
+| --------------------- | ---------------------------------- |
+| `$SpecOps.RunId`      | The run's id (also in its URL).    |
+| `$SpecOps.ScriptId`   | The script's id.                   |
+| `$SpecOps.ScriptName` | The script's name.                 |
+| `$SpecOps.User`       | Who started the run.               |
+| `$SpecOps.ClientIp`   | The address they started it from.  |
+| `$SpecOps.OutputPath` | The run's folder for output files. |
 
 See [samples/scripts/Demo.ps1](samples/scripts/Demo.ps1) for every parameter type and output stream.
+
+### Output files
+
+Every run gets an empty output folder: `$SpecOps.OutputPath` in PowerShell, `context.output_dir` in Python and
+`$SPECOPS_OUTPUT_DIR` in Bash. Whatever the script writes there, subfolders included, shows on the run page's
+**Files** tab while the run is going and afterwards. Each file has a **Download** button, and **Download all** zips
+them.
+
+```powershell
+Get-ADUser -Filter * | Export-Csv (Join-Path $SpecOps.OutputPath 'users.csv') -NoTypeInformation
+```
+
+Files can be downloaded by the person who started the run and admins, always as a download (never opened in the
+browser), and every download is audited. They're kept with the run and deleted with it, by retention or by an admin.
+A run's files are limited to 100 MB in total (**Configure > Settings**); files past the limit are removed when the
+run finishes, with a warning.
 
 ### Python scripts
 
@@ -236,7 +257,8 @@ result([{"Name": params.UserName, "Locked": False}])        # rows for Results a
 | `progress(activity, status, percent)`                | Progress                                           |
 | `result(rows, type_name)`                            | Results (one table per `type_name`)                |
 
-`context` has `run_id`, `script_id`, `script_name`, `user` and `client_ip`. A non-zero exit code, including an uncaught
+`context` has `run_id`, `script_id`, `script_name`, `user`, `client_ip` and `output_dir` (see
+[Output files](#output-files)). A non-zero exit code, including an uncaught
 exception, fails the run. Cancelling or timing out kills the process and anything it started. Packages come from the
 interpreter's environment (in Docker, see [docs/docker.md](docs/docker.md#python-packages)). See
 [samples/scripts/Demo.py](samples/scripts/Demo.py).
@@ -271,8 +293,8 @@ result "$(jq -c '.[0]' accounts.json)"               # ... or one JSON object pe
 Every value is text: numbers as `42` or `0.5`, checkboxes as `true` or `false`, dates as `2026-12-20` and date-times
 as `2026-12-20T14:30:00`, times as `14:30:00`. Optional parameters left empty aren't set, so use `${PARAM_Name-}`
 with `set -u`. A credential parameter sets `PARAM_<Name>_USERNAME` and `PARAM_<Name>_PASSWORD` (and `PARAM_<Name>`
-to the user name). The run context is in `SPECOPS_USER`, `SPECOPS_CLIENT_IP`, `SPECOPS_RUN_ID`, `SPECOPS_SCRIPT_ID`
-and `SPECOPS_SCRIPT_NAME`.
+to the user name). The run context is in `SPECOPS_USER`, `SPECOPS_CLIENT_IP`, `SPECOPS_RUN_ID`, `SPECOPS_SCRIPT_ID`,
+`SPECOPS_SCRIPT_NAME` and `SPECOPS_OUTPUT_DIR` (see [Output files](#output-files)).
 
 A non-zero exit code fails the run; cancelling or timing out kills the script and anything it started. Scripts saved
 from the editor get Unix line endings. Uploads are stored as they are, so save them with LF line endings: bash
@@ -283,7 +305,8 @@ under **Configure > Settings** to use another. It never uses System32's `bash.ex
 ## Runs and history
 
 The **Runs** page lists your runs; admins see everyone's. Each run has its own page (`/runs/{id}`) with its
-parameters, output and results, live while it runs and from history afterwards. Only the person who started a run and admins can open it.
+parameters, output, results and output files, live while it runs and from history afterwards. Only the person who
+started a run and admins can open it.
 
 Finished runs are deleted automatically after the history retention period (**Configure > Settings**, 90 days by
 default). Admins can also delete a run from its page, or
@@ -301,7 +324,8 @@ SpecOps account can.
 - **Logs:** daily log files are written to `data/logs` and kept for 30 days (`SpecOps:LogRetentionDays`). Admins can
   view and download them on the **Logs** page.
 - **Audit:** the **Audit** page records sign-ins, approvals and role changes, script and Terminal runs,
-  cancellations, run deletions, configuration and script file changes, credential changes and log downloads.
+  cancellations, run deletions, output file downloads, configuration and script file changes, credential changes and
+  log downloads.
 
 ## How scripts run
 

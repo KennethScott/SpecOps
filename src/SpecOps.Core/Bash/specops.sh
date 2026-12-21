@@ -10,6 +10,7 @@
 #   result --type Disk Name sda Free 12       # rows are grouped into one table per type
 #
 # The run context is in SPECOPS_RUN_ID, SPECOPS_SCRIPT_ID, SPECOPS_SCRIPT_NAME, SPECOPS_USER and SPECOPS_CLIENT_IP.
+# Files written to "$SPECOPS_OUTPUT_DIR" can be downloaded from the run page.
 # Anything written to stderr shows as Information. A non-zero exit code fails the run; error() marks it "completed
 # with errors". Run outside SpecOps (no SPECOPS_RUN_ID), these print plain text instead.
 

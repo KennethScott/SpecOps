@@ -82,9 +82,17 @@ public interface IRunHistory
 
 /// <summary>
 /// Variables exposed to every script as <c>$SpecOps</c> (e.g. <c>$SpecOps.User</c>), instead of injected parameters,
-/// so scripts with strict param() blocks / [CmdletBinding()] still work.
+/// so scripts with strict param() blocks / [CmdletBinding()] still work. <c>OutputPath</c> is the run's folder for
+/// files to download from the run page (see <see cref="RunOutputs"/>).
 /// </summary>
-public sealed record SpecOpsRunContext(Guid RunId, string ScriptId, string ScriptName, string User, string? ClientIp)
+public sealed record SpecOpsRunContext(
+    Guid RunId,
+    string ScriptId,
+    string ScriptName,
+    string User,
+    string? ClientIp,
+    string? OutputPath = null
+)
 {
     public const string VariableName = "SpecOps";
 }

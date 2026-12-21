@@ -53,6 +53,7 @@ public sealed partial class ScriptRunner : IScriptRunner, IDisposable
     private readonly ILogger<ScriptRunner> _logger;
     private readonly TimeProvider _time;
     private readonly IRunHistory? _history;
+    private readonly RunOutputs? _outputs;
     private volatile bool _stopping;
 
     public ScriptRunner(
@@ -60,7 +61,8 @@ public sealed partial class ScriptRunner : IScriptRunner, IDisposable
         ILogger<ScriptRunner> logger,
         TimeProvider? time = null,
         IRunHistory? history = null,
-        ScriptWorkerCommand? worker = null
+        ScriptWorkerCommand? worker = null,
+        RunOutputs? outputs = null
     )
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -68,6 +70,7 @@ public sealed partial class ScriptRunner : IScriptRunner, IDisposable
         _logger = logger;
         _time = time ?? TimeProvider.System;
         _history = history;
+        _outputs = outputs;
         // In the web app scripts run in a separate worker process; tests and other hosts can run them right here.
         _executor = worker is null ? new LocalExecutor(logger, _time) : new WorkerExecutor(worker, logger);
         _gate = new RunGate(() => RunnerOptions.MaxConcurrentRuns);
@@ -228,13 +231,29 @@ public sealed partial class ScriptRunner : IScriptRunner, IDisposable
         }
 
         var options = RunnerOptions;
+        string? outputPath = null;
+        if (_outputs is not null)
+        {
+            // Created up front so the script can just write to it; removed again when the run finishes if it's empty.
+            try
+            {
+                outputPath = Directory.CreateDirectory(_outputs.FolderFor(run.Id)).FullName;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                run.Append(OutputKind.Warning, $"Couldn't create the run's output folder: {ex.Message}");
+            }
+        }
+
         var settings = new ExecutionSettings(
             request.Timeout ?? options.DefaultTimeout,
             options.ExecutionPolicy,
             options.OutputWidth,
             options.MaxResultRows,
             options.PythonCommand,
-            options.BashCommand
+            options.BashCommand,
+            outputPath,
+            options.MaxOutputFilesMegabytes * 1024L * 1024L
         );
         await _executor.ExecuteAsync(run.Id, request, settings, run).ConfigureAwait(false);
         LogRunFinished(run.Id, run.ScriptId, run.Status, run.ErrorCount);

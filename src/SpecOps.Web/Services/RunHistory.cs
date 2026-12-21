@@ -149,6 +149,18 @@ public sealed partial class RunHistory(
             .ExecuteDeleteAsync(cancellationToken);
     }
 
+    /// <summary>Which of <paramref name="runIds"/> are in run history.</summary>
+    public async Task<IReadOnlySet<Guid>> ExistingAsync(
+        IReadOnlyCollection<Guid> runIds,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SpecOpsDbContext>();
+        var found = await db.Runs.Where(r => runIds.Contains(r.Id)).Select(r => r.Id).ToListAsync(cancellationToken);
+        return found.ToHashSet();
+    }
+
     /// <summary>Deletes a finished run. Returns false if it's missing or still active.</summary>
     public async Task<bool> DeleteAsync(Guid runId)
     {

@@ -53,6 +53,9 @@
                 <Field Label="Result rows kept per run" Help="For the Results view and export.">
                     <input type="number" min="1" class="input" @bind="_runner.MaxResultRows" aria-label="Maximum result rows" />
                 </Field>
+                <Field Label="Output files per run (MB)" Help="Files a script leaves to download from the run page; files past this are removed.">
+                    <input type="number" min="0" class="input" @bind="_runner.MaxOutputFilesMegabytes" aria-label="Maximum output files in MB" />
+                </Field>
                 <Field Label="Console width" Help="Characters, for formatting PowerShell tables and lists.">
                     <input type="number" min="40" class="input" @bind="_runner.OutputWidth" aria-label="Output width" />
                 </Field>

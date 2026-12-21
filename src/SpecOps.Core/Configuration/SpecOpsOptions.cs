@@ -60,6 +60,9 @@ public sealed class RunnerOptions
     /// <summary>Objects kept per run for the Results view and CSV/JSON export.</summary>
     public int MaxResultRows { get; set; } = 10_000;
 
+    /// <summary>Files a run's script can leave in its output folder, in total; files past it are removed.</summary>
+    public int MaxOutputFilesMegabytes { get; set; } = 100;
+
     /// <summary>Console width used when formatting objects (tables, lists) to text.</summary>
     public int OutputWidth { get; set; } = 160;
 

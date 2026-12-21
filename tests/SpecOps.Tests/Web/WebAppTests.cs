@@ -40,6 +40,24 @@ public partial class SpecOpsWebFactory : WebApplicationFactory<Program>
         }
     }
 
+    /// <summary>A client signed in as the dev user (an admin), keeping its cookies.</summary>
+    public async Task<HttpClient> SignedInClientAsync(CancellationToken cancellationToken)
+    {
+        var client = CreateClient(
+            new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true }
+        );
+        var token = AntiforgeryToken(await client.GetStringAsync("/account/login", cancellationToken));
+        var login = await client.PostAsync(
+            "/account/dev-login",
+            new FormUrlEncodedContent(
+                new Dictionary<string, string> { ["__RequestVerificationToken"] = token!, ["returnUrl"] = "/" }
+            ),
+            cancellationToken
+        );
+        Assert.Equal(HttpStatusCode.Redirect, login.StatusCode);
+        return client;
+    }
+
     public static string? AntiforgeryToken(string html) =>
         AntiforgeryInputRegex().Match(html) is { Success: true } input
         && ValueRegex().Match(input.Value) is { Success: true } value
@@ -75,6 +93,8 @@ public sealed class WebAppTests(SpecOpsWebFactory factory) : IClassFixture<SpecO
     [InlineData("/admin/logs/specops-20260101.log")]
     [InlineData("/admin/config")]
     [InlineData("/admin/config/credentials")]
+    [InlineData("/runs/7f0c2a1e-0000-4000-8000-000000000001/files/report.csv")]
+    [InlineData("/runs/7f0c2a1e-0000-4000-8000-000000000001/files.zip")]
     public async Task Pages_require_sign_in(string path)
     {
         var response = await Client().GetAsync(path, TestContext.Current.CancellationToken);
@@ -127,6 +147,68 @@ public sealed class WebAppTests(SpecOpsWebFactory factory) : IClassFixture<SpecO
 
         var users = await client.GetAsync("/admin/users", ct);
         Assert.Equal(HttpStatusCode.OK, users.StatusCode);
+    }
+
+    [Fact]
+    public async Task Run_files_download_as_attachments_one_at_a_time_or_zipped()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var runId = Guid.NewGuid();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SpecOpsDbContext>();
+            db.Runs.Add(
+                new RunRecord
+                {
+                    Id = runId,
+                    ScriptId = "demo",
+                    ScriptName = "Demo",
+                    UserId = "someone",
+                    UserName = "someone",
+                    QueuedAtUtc = DateTime.UtcNow,
+                    StartedAtUtc = DateTime.UtcNow,
+                    EndedAtUtc = DateTime.UtcNow,
+                    Status = nameof(global::SpecOps.Core.Execution.RunStatus.Succeeded),
+                    OutputJson = "[]",
+                }
+            );
+            await db.SaveChangesAsync(ct);
+        }
+
+        var folder = factory.Services.GetRequiredService<global::SpecOps.Core.Execution.RunOutputs>().FolderFor(runId);
+        Directory.CreateDirectory(Path.Combine(folder, "logs"));
+        await File.WriteAllTextAsync(Path.Combine(folder, "report.html"), "<script>alert(1)</script>", ct);
+        await File.WriteAllTextAsync(Path.Combine(folder, "logs", "a b.log"), "log", ct);
+        var client = await factory.SignedInClientAsync(ct);
+
+        var file = await client.GetAsync($"/runs/{runId}/files/report.html", ct);
+        var nested = await client.GetAsync($"/runs/{runId}/files/logs/a%20b.log", ct);
+        var zip = await client.GetAsync($"/runs/{runId}/files.zip", ct);
+        var outside = await client.GetAsync($"/runs/{runId}/files/..%2F..%2Fspecops.db", ct);
+        var missing = await client.GetAsync($"/runs/{Guid.NewGuid()}/files/report.html", ct);
+
+        Assert.Equal(HttpStatusCode.OK, file.StatusCode);
+        Assert.Equal("application/octet-stream", file.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("attachment", file.Content.Headers.ContentDisposition?.DispositionType);
+        Assert.Equal("log", await nested.Content.ReadAsStringAsync(ct));
+        Assert.Equal("application/zip", zip.Content.Headers.ContentType?.MediaType);
+        using (var archive = new System.IO.Compression.ZipArchive(await zip.Content.ReadAsStreamAsync(ct)))
+        {
+            Assert.Equal(
+                ["logs/a b.log", "report.html"],
+                archive.Entries.Select(e => e.FullName).Order(StringComparer.Ordinal)
+            );
+        }
+
+        Assert.Equal(HttpStatusCode.NotFound, outside.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        using var check = factory.Services.CreateScope();
+        Assert.Equal(
+            3,
+            check
+                .ServiceProvider.GetRequiredService<SpecOpsDbContext>()
+                .AuditEvents.Count(e => e.Action == AuditActions.RunFileDownloaded && e.Target == $"demo {runId}")
+        );
     }
 
     [Fact]

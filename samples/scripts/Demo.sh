@@ -35,6 +35,9 @@ result --type Environment Name Bash Value "$BASH_VERSION"
 result --type Environment Name System Value "$(uname -s) $(uname -r)"
 result --type Environment Name Machine Value "$(uname -m)"
 
+# Files written to $SPECOPS_OUTPUT_DIR can be downloaded from the run page.
+printf 'Name,Value\nBash,%s\nMachine,%s\n' "$BASH_VERSION" "$(uname -m)" >"${SPECOPS_OUTPUT_DIR:-.}/environment.csv"
+
 if [[ ${PARAM_IncludeErrors-false} == true ]]; then
     error "A reported error: the script keeps going, and the run finishes as completed with errors."
 fi

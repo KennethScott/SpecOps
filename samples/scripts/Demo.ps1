@@ -48,9 +48,16 @@ Write-Verbose 'This is verbose output.' -Verbose
 Write-Debug 'This is debug output.' -Debug
 
 Write-Information 'Objects are formatted just like in a console:'
-Get-Process |
+$top = Get-Process |
     Sort-Object WorkingSet64 -Descending |
     Select-Object -First 5 Name, Id, @{ n = 'Memory (MB)'; e = { [math]::Round($_.WorkingSet64 / 1MB) } }
+$top
+
+# Files left in $SpecOps.OutputPath can be downloaded from the run page.
+if ($SpecOps.OutputPath) {
+    $top | Export-Csv -Path (Join-Path $SpecOps.OutputPath 'processes.csv') -NoTypeInformation
+    "Run $($SpecOps.RunId) by $($SpecOps.User): $Message" | Set-Content -Path (Join-Path $SpecOps.OutputPath 'summary.txt')
+}
 
 if ($IncludeErrors) {
     Write-Error 'A non-terminating error: the script keeps going.'

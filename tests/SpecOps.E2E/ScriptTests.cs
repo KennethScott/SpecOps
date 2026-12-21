@@ -52,6 +52,33 @@ public sealed partial class ScriptTests(SpecOpsApp app)
     }
 
     [Fact]
+    public async Task Files_a_script_writes_can_be_downloaded_from_the_run()
+    {
+        var page = await app.SignedInPageAsync();
+        await page.GotoInteractiveAsync("scripts/demo");
+
+        await app.WithDiagnosticsAsync(page, async () =>
+        {
+            await page.GetByLabel("Message").FillAsync("Files from Playwright");
+            await page.GetByLabel("Delay (seconds)").FillAsync("0");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Run", Exact = true }).ClickAsync();
+            await Expect(page.GetByText("Succeeded", new() { Exact = true })).ToBeVisibleAsync();
+
+            await page.GetByRole(AriaRole.Tab, new() { Name = "Files" }).ClickAsync();
+            var summary = page.GetByRole(AriaRole.Row).Filter(new() { HasText = "summary.txt" });
+            await Expect(page.GetByRole(AriaRole.Row).Filter(new() { HasText = "processes.csv" })).ToBeVisibleAsync();
+            await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Download all (.zip)" })).ToBeVisibleAsync();
+
+            var download = await page.RunAndWaitForDownloadAsync(() =>
+                summary.GetByRole(AriaRole.Link, new() { Name = "Download" }).ClickAsync()
+            );
+            Assert.Equal("summary.txt", download.SuggestedFilename);
+            var text = await File.ReadAllTextAsync(await download.PathAsync(), TestContext.Current.CancellationToken);
+            Assert.Contains("Files from Playwright", text, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
     public async Task A_run_can_be_reopened_and_is_listed_in_run_history()
     {
         var page = await app.SignedInPageAsync();

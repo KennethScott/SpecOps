@@ -6,6 +6,8 @@
     warning("Disk is nearly full")              # Warning (and information, verbose, debug, error)
     result([{"Name": "alpha", "Size": 42}])     # rows for the Results view and CSV/JSON export
 
+Files written to context.output_dir can be downloaded from the run page.
+
 Anything written to stderr (including the logging module) shows as Information. A non-zero exit code, such as an
 uncaught exception, fails the run; error() marks it "completed with errors".
 
@@ -14,6 +16,7 @@ Run outside SpecOps (python script.py), params and context are empty and output 
 
 import datetime as _dt
 import json as _json
+import os as _os
 import sys as _sys
 
 __all__ = [
@@ -87,6 +90,8 @@ def _read_input():
 _input = _read_input()
 params = _Values({name: _decode(value) for name, value in _input.get("params", {}).items()})
 context = _Values(_input.get("context", {}))
+# The run's folder for files to download from the run page (the current folder when run by hand).
+context["output_dir"] = _os.environ.get("SPECOPS_OUTPUT_DIR") or _os.getcwd()
 _in_specops = bool(_input)
 
 

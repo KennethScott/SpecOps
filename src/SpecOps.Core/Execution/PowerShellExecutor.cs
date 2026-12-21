@@ -32,7 +32,9 @@ internal sealed record ExecutionSettings(
     int OutputWidth,
     int MaxResultRows,
     string PythonCommand,
-    string? BashCommand
+    string? BashCommand,
+    string? OutputPath = null,
+    long MaxOutputFileBytes = 0
 );
 
 /// <summary>Runs a script and reports its progress. Must always bring the run to a final status, and never throw.</summary>
@@ -104,7 +106,8 @@ internal sealed partial class PowerShellExecutor : IScriptExecutor
                         request.ScriptId,
                         request.ScriptName,
                         request.UserName,
-                        request.ClientIp
+                        request.ClientIp,
+                        settings.OutputPath
                     )
                 )
                 .AddParameter("__SpecOpsScript", request.ScriptPath ?? request.Code)
@@ -160,6 +163,7 @@ internal sealed partial class PowerShellExecutor : IScriptExecutor
             }
         }
 
+        RunOutputs.Finish(settings.OutputPath, settings.MaxOutputFileBytes, run);
         run.Append(OutputKind.System, $"Finished: {status} in {_time.GetElapsedTime(started):hh\\:mm\\:ss\\.f}.");
         run.Complete(status);
     }

@@ -25,7 +25,11 @@ builder.Services.AddSingleton<ISpecOpsAuthorizer, SpecOpsAuthorizer>();
 builder.Services.AddSingleton<RunHistory>();
 builder.Services.AddSingleton<IRunHistory>(sp => sp.GetRequiredService<RunHistory>());
 builder.Services.AddSingleton(ScriptWorkerSetup.Command());
+builder.Services.AddSingleton(sp => new RunOutputs(
+    Path.Combine(sp.GetRequiredService<SpecOpsPaths>().DataDirectory, "runs")
+));
 builder.Services.AddSingleton<IScriptRunner, ScriptRunner>();
+builder.Services.AddSingleton<RunFiles>();
 builder.Services.AddSingleton<ScriptService>();
 builder.Services.AddSingleton<CatalogAdmin>();
 builder.Services.AddSingleton<ScriptFiles>();
@@ -69,6 +73,7 @@ app.MapStaticAssets().AllowAnonymous();
 app.MapHealthChecks("/healthz").AllowAnonymous();
 app.MapAccountEndpoints();
 app.MapLogEndpoints();
+app.MapRunFileEndpoints();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 
 await app.InitializeSpecOpsAsync();

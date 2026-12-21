@@ -201,7 +201,51 @@ public sealed class RunHistoryTests : IDisposable
         Assert.Null(await service.FindRunAsync(admin, run.Id));
     }
 
-    private ScriptService Service(IScriptRunner runner) =>
+    [Fact]
+    public async Task A_runs_files_go_with_it_and_cleanup_removes_files_of_runs_no_longer_in_history()
+    {
+        var kept = Record("user-1", DateTime.UtcNow.AddMinutes(-2));
+        var deleted = Record("user-1", DateTime.UtcNow.AddMinutes(-1));
+        var orphan = Guid.NewGuid();
+        await AddAsync(kept, deleted);
+        var root = Directory.CreateTempSubdirectory("specops-run-files-");
+        try
+        {
+            var outputs = new RunOutputs(root.FullName);
+            using var runner = new ScriptRunner(_options, NullLogger<ScriptRunner>.Instance, history: _history);
+            var files = new RunFiles(outputs, _history, runner, NullLogger<RunFiles>.Instance);
+            var service = Service(runner, files);
+            foreach (var id in new[] { kept.Id, deleted.Id, orphan })
+            {
+                Directory.CreateDirectory(outputs.FolderFor(id));
+                await File.WriteAllTextAsync(
+                    Path.Combine(outputs.FolderFor(id), "report.csv"),
+                    "a,b",
+                    TestContext.Current.CancellationToken
+                );
+            }
+
+            Directory.CreateDirectory(Path.Combine(root.FullName, "not-a-run"));
+
+            Assert.True(await service.DeleteRunAsync(User("admin-1", SpecOpsAuthorizer.AdminRole), deleted.Id));
+            Assert.False(Directory.Exists(outputs.FolderFor(deleted.Id)));
+
+            Assert.Equal(1, await files.DeleteOrphansAsync(TestContext.Current.CancellationToken));
+            Assert.False(Directory.Exists(outputs.FolderFor(orphan)));
+            Assert.True(Directory.Exists(Path.Combine(root.FullName, "not-a-run")));
+            Assert.Equal("report.csv", Assert.Single(files.List(kept.Id)).Path);
+            Assert.Null(files.Open(kept.Id, "../not-a-run"));
+            Assert.Null(files.Open(kept.Id, root.FullName));
+            await using var stream = files.Open(kept.Id, "report.csv");
+            Assert.NotNull(stream);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    private ScriptService Service(IScriptRunner runner, RunFiles? files = null) =>
         new(
             new ConfigurationScriptCatalog(_options),
             new SpecOpsAuthorizer(_options),
@@ -214,7 +258,8 @@ public sealed class RunHistoryTests : IDisposable
                 new SpecOpsAuthorizer(_options),
                 new AuditLog(Scopes, NullLogger<AuditLog>.Instance),
                 TimeProvider.System
-            )
+            ),
+            files
         );
 
     private async Task<List<string>> AuditActionsAsync()
