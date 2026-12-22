@@ -1,11 +1,12 @@
 <#
 .SYNOPSIS
-    Shows the processes with a given name. The Process drop-down is filled by ListProcesses.ps1 when the form opens.
+    Shows the processes with the chosen names. The Processes list is filled by ListProcesses.ps1 when the form opens,
+    and any number of them can be picked.
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [string]$Name
+    [string[]]$Name
 )
 
 Get-Process -Name $Name |

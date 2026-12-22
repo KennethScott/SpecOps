@@ -209,12 +209,31 @@ public sealed partial class SpecOpsOptionsValidator : IValidateOptions<SpecOpsOp
                     );
                 }
                 else if (
-                    p.Default is { Length: > 0 } d
-                    && !p.Options.Any(o => string.Equals(o.Value, d, StringComparison.Ordinal))
+                    (p.IsMultiSelect ? ScriptParameterDefinition.SplitValues(p.Default) : [p.Default ?? ""])
+                        .Where(d => d.Length > 0)
+                        .FirstOrDefault(d =>
+                            !p.Options.Any(o => string.Equals(o.Value, d, StringComparison.Ordinal))
+                        ) is
+                    { } d
                 )
                 {
                     errors.Add($"{label}: Default '{d}' isn't one of the options.");
                 }
+            }
+
+            if (p.Multiple && p.Type != ParameterType.Select)
+            {
+                errors.Add($"{label}: Multiple only applies to Select parameters.");
+            }
+            else if (
+                p.IsMultiSelect
+                && (
+                    p.Min is { } fewest && (fewest < 0 || fewest % 1 != 0)
+                    || p.Max is { } most && (most < 1 || most % 1 != 0)
+                )
+            )
+            {
+                errors.Add($"{label}: Min and Max count the choices, so they must be whole numbers (Max at least 1).");
             }
 
             if (p.Min is { } min && p.Max is { } max && min > max)

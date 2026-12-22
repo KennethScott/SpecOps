@@ -57,10 +57,14 @@ internal sealed class BashExecutor(ILogger logger, TimeProvider time) : ProcessE
         }
     }
 
-    /// <summary>Every value is text in Bash: numbers in invariant form, true/false, ISO dates and times.</summary>
+    /// <summary>
+    /// Every value is text in Bash: numbers in invariant form, true/false, ISO dates and times, and a multi-select's
+    /// choices one per line.
+    /// </summary>
     internal static string Format(object value) =>
         value switch
         {
+            string[] list => string.Join('\n', list),
             bool flag => flag ? "true" : "false",
             DateTime dateTime => dateTime.ToString(
                 dateTime.TimeOfDay == TimeSpan.Zero ? "yyyy-MM-dd" : "yyyy-MM-dd'T'HH:mm:ss",

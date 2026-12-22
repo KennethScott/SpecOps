@@ -27,6 +27,7 @@ public static class ParameterValidator
     /// <param name="input">Form values by parameter name.</param>
     /// <param name="choices">
     /// The choices listed for Select parameters with ChoicesFrom, by parameter name; a value must be one of them.
+    /// A multi-select value is one choice per line, and its validated value is a string array.
     /// </param>
     public static ParameterValidationResult Validate(
         IEnumerable<ScriptParameterDefinition> definitions,
@@ -78,31 +79,17 @@ public static class ParameterValidator
                 continue;
             }
 
-            if (raw.Length > MaxLength)
+            // A multi-select's choices are each checked against the list, however many there are.
+            if (raw.Length > MaxLength && !def.IsMultiSelect)
             {
                 errors[def.Name] = $"Must be {MaxLength:N0} characters or fewer.";
                 continue;
             }
 
-            if (def.HasDynamicChoices)
-            {
-                if (choices?.GetValueOrDefault(def.Name) is not { } listed)
-                {
-                    errors[def.Name] = "The choices couldn't be listed; try again.";
-                }
-                else if (!listed.Any(o => string.Equals(o.Value, raw, StringComparison.Ordinal)))
-                {
-                    errors[def.Name] = "Choose one of the listed options.";
-                }
-                else
-                {
-                    values[def.Name] = raw;
-                }
-
-                continue;
-            }
-
-            var (value, error) = Convert(def, raw);
+            var (value, error) =
+                def.Type == ParameterType.Select
+                    ? Choose(def, raw, choices?.GetValueOrDefault(def.Name))
+                    : Convert(def, raw);
             if (error is not null)
             {
                 errors[def.Name] = error;
@@ -114,6 +101,46 @@ public static class ParameterValidator
         }
 
         return new ParameterValidationResult(values, errors);
+    }
+
+    /// <summary>A Select's value: one of its options (or of the choices its script listed), or several if Multiple.</summary>
+    private static (object? Value, string? Error) Choose(
+        ScriptParameterDefinition def,
+        string raw,
+        IReadOnlyList<SelectOption>? listedChoices
+    )
+    {
+        var listed = def.HasDynamicChoices ? listedChoices : [.. def.Options];
+        if (listed is null)
+        {
+            return (null, "The choices couldn't be listed; try again.");
+        }
+
+        var allowed = listed.Select(o => o.Value).ToHashSet(StringComparer.Ordinal);
+        if (!def.Multiple)
+        {
+            return allowed.Contains(raw) ? (raw, null) : (null, "Choose one of the listed options.");
+        }
+
+        string[] picked = [.. ScriptParameterDefinition.SplitValues(raw).Distinct(StringComparer.Ordinal)];
+        if (!picked.All(allowed.Contains))
+        {
+            return (null, "Choose only listed options.");
+        }
+
+        if (def.Min is { } min && picked.Length < min)
+        {
+            return (null, min == 1 ? "Choose at least one." : $"Choose at least {Text(min)}.");
+        }
+
+        if (def.Max is { } max && picked.Length > max)
+        {
+            return (null, max == 1 ? "Choose only one." : $"Choose at most {Text(max)}.");
+        }
+
+        return (picked, null);
+
+        static string Text(double count) => count.ToString(CultureInfo.InvariantCulture);
     }
 
     private static (object? Value, string? Error) Convert(ScriptParameterDefinition def, string raw)
@@ -136,7 +163,6 @@ public static class ParameterValidator
 
                 return MatchesPattern(def, raw) is { } emailPatternError ? (null, emailPatternError) : (raw, null);
 
-            case ParameterType.Select:
             case ParameterType.Credential:
                 return def.Options.Any(o => string.Equals(o.Value, raw, StringComparison.Ordinal))
                     ? (raw, null)

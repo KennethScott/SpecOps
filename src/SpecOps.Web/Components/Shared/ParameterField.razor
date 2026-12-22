@@ -16,25 +16,13 @@
     {
         case ParameterType.Select when Definition.HasDynamicChoices:
             <div class="flex gap-2">
-                <select id="@InputId" class="input min-w-0 flex-1 @InvalidCss" value="@Value" @onchange="OnChange" required="@Definition.Required"
-                        disabled="@(Disabled || ChoicesLoading || Choices is null)" aria-busy="@(ChoicesLoading ? "true" : null)">
-                    @if (ChoicesLoading)
-                    {
-                        <option value="">Loading…</option>
-                    }
-                    else if (Choices is { Count: 0 })
-                    {
-                        <option value="">No choices available</option>
-                    }
-                    else
-                    {
-                        <option value="">Select…</option>
-                    }
-                    @foreach (var option in Choices ?? [])
-                    {
-                        <option value="@option.Value">@option.DisplayLabel</option>
-                    }
-                </select>
+                <div class="min-w-0 flex-1">
+                    <Combobox Id="@InputId" Options="@(Choices ?? [])" Values="SelectedValues" ValuesChanged="OnValuesChanged"
+                              Multiple="Definition.Multiple" CanSelectAll="Definition.Max is null" Required="Definition.Required"
+                              Invalid="@(!string.IsNullOrEmpty(Error))" Busy="ChoicesLoading"
+                              Disabled="@(Disabled || ChoicesLoading || Choices is null)"
+                              Placeholder="@(ChoicesLoading ? "Loading…" : Choices is { Count: 0 } ? "No choices available" : SelectPlaceholder)" />
+                </div>
                 <button type="button" class="btn-secondary px-2.5" title="List the choices again" @onclick="OnRefreshChoices"
                         disabled="@(Disabled || ChoicesLoading)">
                     <Icon Name="refresh-cw" Class="@(ChoicesLoading ? "size-4 animate-spin" : "size-4")" /><span class="sr-only">Refresh choices</span>
@@ -50,13 +38,9 @@
             break;
 
         case ParameterType.Select:
-            <select id="@InputId" class="input @InvalidCss" value="@Value" @onchange="OnChange" required="@Definition.Required" disabled="@Disabled">
-                <option value="">Select…</option>
-                @foreach (var option in Definition.Options)
-                {
-                    <option value="@option.Value">@option.DisplayLabel</option>
-                }
-            </select>
+            <Combobox Id="@InputId" Options="Definition.Options.AsReadOnly()" Values="SelectedValues" ValuesChanged="OnValuesChanged"
+                      Multiple="Definition.Multiple" CanSelectAll="Definition.Max is null" Required="Definition.Required"
+                      Invalid="@(!string.IsNullOrEmpty(Error))" Disabled="Disabled" Placeholder="@SelectPlaceholder" />
             break;
 
         case ParameterType.Credential when Definition.Options.Count == 1:
@@ -188,6 +172,15 @@
     private static string? Format(double? value) => value?.ToString(CultureInfo.InvariantCulture);
 
     private Task OnChange(ChangeEventArgs e) => ValueChanged.InvokeAsync(e.Value?.ToString());
+
+    private string SelectPlaceholder => Definition.Multiple ? "Choose any…" : "Select…";
+
+    // A multi-select's value is one choice per line (see ScriptParameterDefinition.SplitValues).
+    private IReadOnlyList<string> SelectedValues =>
+        Definition.Multiple ? ScriptParameterDefinition.SplitValues(Value) : string.IsNullOrEmpty(Value) ? [] : [Value];
+
+    private Task OnValuesChanged(IReadOnlyList<string> values) =>
+        ValueChanged.InvokeAsync(Definition.Multiple ? ScriptParameterDefinition.JoinValues(values) : values.FirstOrDefault());
 
     private Task OnCheckedChange(ChangeEventArgs e) => ValueChanged.InvokeAsync(e.Value is true ? "true" : "false");
 }

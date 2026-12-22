@@ -1,4 +1,5 @@
 using Bunit;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.Logging.Abstractions;
 using SpecOps.Core.Execution;
 using SpecOps.Core.Scripts;
@@ -47,9 +48,14 @@ public sealed class ComponentTests : IDisposable
         Assert.Contains("Site code", cut.Find("label").TextContent, StringComparison.Ordinal);
     }
 
+    private static List<string> ListedOptions(IRenderedComponent<ParameterField> cut) =>
+        [.. cut.FindAll("[role=option]").Select(o => o.TextContent.Trim())];
+
     [Fact]
-    public void Select_lists_its_options_with_labels()
+    public void Select_is_a_searchable_list_of_its_options()
     {
+        _context.JSInterop.Mode = JSRuntimeMode.Loose;
+        string? received = null;
         var cut = RenderField(
             new ScriptParameterDefinition
             {
@@ -59,12 +65,138 @@ public sealed class ComponentTests : IDisposable
                 {
                     new SelectOption { Value = "dev", Label = "Development" },
                     new SelectOption { Value = "prod" },
+                    new SelectOption { Value = "test", Label = "Testing" },
+                },
+            },
+            value: "dev",
+            changed: v => received = v
+        );
+
+        var input = cut.Find("input[role=combobox]");
+        Assert.Equal("param-Env", input.Id);
+        Assert.Equal("Development", input.GetAttribute("value"));
+        Assert.Empty(cut.FindAll("[role=listbox]"));
+
+        input.Focus();
+        Assert.Equal("true", cut.Find("input").GetAttribute("aria-expanded"));
+        Assert.Equal(["Development", "prod", "Testing"], ListedOptions(cut));
+        Assert.Equal("true", cut.Find("[role=option][aria-selected=true]").GetAttribute("aria-selected"));
+        Assert.Contains(
+            "Development",
+            cut.Find("[role=option][aria-selected=true]").TextContent,
+            StringComparison.Ordinal
+        );
+
+        // Typing filters by label or value; the arrows and Enter pick from what's left.
+        cut.Find("input").Input("t");
+        Assert.Equal(["Development", "Testing"], ListedOptions(cut));
+        cut.Find("input").KeyDown(new KeyboardEventArgs { Key = "ArrowDown" });
+        cut.Find("input").KeyDown(new KeyboardEventArgs { Key = "Enter" });
+        Assert.Equal("test", received);
+        Assert.Empty(cut.FindAll("[role=listbox]"));
+
+        cut.Find("input").Focus();
+        cut.Find("input").Input("zzz");
+        Assert.Contains("No matches", cut.Markup, StringComparison.Ordinal);
+        cut.Find("input").KeyDown(new KeyboardEventArgs { Key = "Escape" });
+        Assert.Empty(cut.FindAll("[role=listbox]"));
+
+        cut.Find("button[aria-label=Clear]").Click();
+        Assert.Null(received);
+    }
+
+    [Fact]
+    public void Multi_select_shows_chips_and_toggles_choices()
+    {
+        _context.JSInterop.Mode = JSRuntimeMode.Loose;
+        string? received = "unset";
+        var cut = RenderField(
+            new ScriptParameterDefinition
+            {
+                Name = "Servers",
+                Type = ParameterType.Select,
+                Multiple = true,
+                Options =
+                {
+                    new SelectOption { Value = "a", Label = "Alpha" },
+                    new SelectOption { Value = "b", Label = "Beta" },
+                    new SelectOption { Value = "c", Label = "Gamma" },
+                },
+            },
+            value: "a\nb",
+            changed: v => received = v
+        );
+
+        Assert.Equal(
+            ["Remove Alpha", "Remove Beta"],
+            cut.FindAll("button[aria-label^=Remove]").Select(b => b.GetAttribute("aria-label"))
+        );
+
+        cut.Find("input").Focus();
+        Assert.Equal("true", cut.Find("[role=listbox]").GetAttribute("aria-multiselectable"));
+        Assert.Equal(2, cut.FindAll("[role=option][aria-selected=true]").Count);
+        Assert.Contains("2 selected", cut.Markup, StringComparison.Ordinal);
+
+        cut.FindAll("[role=option]")[2].Click();
+        Assert.Equal("a\nb\nc", received);
+        cut.FindAll("[role=option]")[0].Click();
+        Assert.Equal("b", received);
+        cut.Find("button[aria-label='Remove Beta']").Click();
+        Assert.Equal("a", received);
+        cut.Find("input").KeyDown(new KeyboardEventArgs { Key = "Backspace" });
+        Assert.Equal("a", received);
+
+        cut.Find("input").Focus();
+        cut.Find("input").Input("a");
+        Assert.Equal(["Alpha", "Beta", "Gamma"], ListedOptions(cut));
+        cut.Find("input").Input("gam");
+        cut.FindAll("button").First(b => b.TextContent == "Select matches").Click();
+        Assert.Equal("a\nb\nc", received);
+        cut.FindAll("button").First(b => b.TextContent == "Clear").Click();
+        Assert.Null(received);
+    }
+
+    [Fact]
+    public void Multi_select_with_a_most_count_has_no_select_all()
+    {
+        _context.JSInterop.Mode = JSRuntimeMode.Loose;
+        var cut = RenderField(
+            new ScriptParameterDefinition
+            {
+                Name = "Servers",
+                Type = ParameterType.Select,
+                Multiple = true,
+                Max = 2,
+                Options =
+                {
+                    new SelectOption { Value = "a" },
+                    new SelectOption { Value = "b" },
                 },
             }
         );
 
-        var options = cut.FindAll("option").Select(o => (o.GetAttribute("value"), o.TextContent)).ToList();
-        Assert.Equal([("", "Select…"), ("dev", "Development"), ("prod", "prod")], options);
+        cut.Find("input").Focus();
+        Assert.DoesNotContain("Select all", cut.Markup, StringComparison.Ordinal);
+        Assert.Contains("Clear", cut.Markup, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Long_lists_show_the_first_options_until_narrowed()
+    {
+        _context.JSInterop.Mode = JSRuntimeMode.Loose;
+        var definition = new ScriptParameterDefinition { Name = "Item", Type = ParameterType.Select };
+        foreach (var i in Enumerable.Range(1, 250))
+        {
+            definition.Options.Add(new SelectOption { Value = $"item{i}" });
+        }
+
+        var cut = RenderField(definition);
+        cut.Find("input").Focus();
+
+        Assert.Equal(100, cut.FindAll("[role=option]").Count);
+        Assert.Contains("Showing 100 of 250", cut.Markup, StringComparison.Ordinal);
+        cut.Find("input").Input("item25");
+        Assert.Equal(["item25", "item250"], ListedOptions(cut));
     }
 
     [Fact]
@@ -76,6 +208,7 @@ public sealed class ComponentTests : IDisposable
             Type = ParameterType.Select,
             ChoicesFrom = "ListServers.ps1",
         };
+        _context.JSInterop.Mode = JSRuntimeMode.Loose;
         var refreshed = 0;
         var cut = _context.Render<ParameterField>(p =>
             p.Add(x => x.Definition, definition)
@@ -83,18 +216,19 @@ public sealed class ComponentTests : IDisposable
                 .Add(x => x.OnRefreshChoices, () => refreshed++)
         );
 
-        Assert.True(cut.Find("select").HasAttribute("disabled"));
-        Assert.Equal("Loading…", cut.Find("option").TextContent);
+        var input = cut.Find("input[role=combobox]");
+        Assert.True(input.HasAttribute("disabled"));
+        Assert.Equal("Loading…", input.GetAttribute("placeholder"));
+        Assert.Equal("true", input.GetAttribute("aria-busy"));
 
-        cut.Render(p =>
-            p.Add(x => x.ChoicesLoading, false)
-                .Add(x => x.Choices, [new SelectOption { Value = "web01", Label = "Web 1" }])
-        );
-        Assert.False(cut.Find("select").HasAttribute("disabled"));
-        Assert.Equal(
-            [("", "Select…"), ("web01", "Web 1")],
-            cut.FindAll("option").Select(o => (o.GetAttribute("value"), o.TextContent)).ToList()
-        );
+        cut.Render(p => p.Add(x => x.ChoicesLoading, false).Add(x => x.Choices, []));
+        Assert.Equal("No choices available", cut.Find("input").GetAttribute("placeholder"));
+
+        cut.Render(p => p.Add(x => x.Choices, [new SelectOption { Value = "web01", Label = "Web 1" }]));
+        Assert.False(cut.Find("input").HasAttribute("disabled"));
+        Assert.Equal("Select…", cut.Find("input").GetAttribute("placeholder"));
+        cut.Find("input").Focus();
+        Assert.Equal(["Web 1"], ListedOptions(cut));
 
         cut.Render(p => p.Add(x => x.ChoicesError, "Couldn't list the choices: offline"));
         Assert.Contains("offline", cut.Find("[role=alert]").TextContent, StringComparison.Ordinal);

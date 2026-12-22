@@ -162,14 +162,16 @@
         "Id": "process-details",
         "Name": "Process details",
         "CategoryId": "server",
-        "Summary": "CPU, memory and start time of a running process, picked from a list a script fills in.",
+        "Summary": "CPU, memory and start time of running processes, picked from a list a script fills in.",
         "Path": "ProcessDetails.ps1",
         "Parameters": [
           {
             "Name": "Name",
-            "Label": "Process",
+            "Label": "Processes",
             "Type": "Select",
             "Required": true,
+            // Pick any number of them; the script gets a string array.
+            "Multiple": true,
             // A script lists the choices when the form opens (instead of fixed Options).
             "ChoicesFrom": "ListProcesses.ps1"
           }

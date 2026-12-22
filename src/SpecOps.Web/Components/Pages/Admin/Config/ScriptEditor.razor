@@ -175,7 +175,14 @@
                                 </select>
                             </Field>
                             <Field Label="Default">
-                                <input class="input" @bind="p.Default" aria-label="Parameter default" />
+                                @if (p.IsMultiSelect)
+                                {
+                                    <textarea class="input" rows="2" @bind="p.Default" placeholder="One per line" aria-label="Parameter default"></textarea>
+                                }
+                                else
+                                {
+                                    <input class="input" @bind="p.Default" aria-label="Parameter default" />
+                                }
                             </Field>
                             <div class="sm:col-span-2">
                                 <Field Label="Description">
@@ -208,6 +215,16 @@
 
                             @if (p.Type == ParameterType.Select)
                             {
+                                <div class="flex items-end pb-2 text-sm">
+                                    <label class="flex items-center gap-2" title="Users can pick any number of the choices">
+                                        <input type="checkbox" class="size-4 accent-brand-600" @bind="p.Multiple" aria-label="Multiple choices" /> Pick several
+                                    </label>
+                                </div>
+                                @if (p.Multiple)
+                                {
+                                    <Field Label="Fewest"><input type="number" min="0" step="1" class="input" @bind="p.Min" placeholder="Any" aria-label="Fewest choices" /></Field>
+                                    <Field Label="Most"><input type="number" min="1" step="1" class="input" @bind="p.Max" placeholder="Any" aria-label="Most choices" /></Field>
+                                }
                                 <div class="sm:col-span-2">
                                     <Field Label="Choices from script" Help="Optional. A script in the scripts folder that lists the choices when the form opens: one per output line (value, or value, a tab, then label).">
                                         <input class="input font-mono" list="script-files" @bind="p.ChoicesFrom" @bind:event="oninput" placeholder="ListServers.ps1" aria-label="Choices from script" />
@@ -325,6 +342,7 @@
             {
                 Name = d.Name.Trim(), Label = Blank(d.Label), Type = d.Type, Description = Blank(d.Description), Placeholder = Blank(d.Placeholder),
                 Required = d.Required, Default = Blank(d.Default), Min = d.Min, Max = d.Max, Step = d.Step, Pattern = Blank(d.Pattern), Sensitive = d.Sensitive,
+                Multiple = d.Type == ParameterType.Select && d.Multiple,
             };
             if (d.Type == ParameterType.Select && !string.IsNullOrWhiteSpace(d.ChoicesFrom))
             {
@@ -447,7 +465,10 @@
         {
             lines.Add("# Parameters are PARAM_<Name> environment variables (always text). Credentials also have");
             lines.Add("# PARAM_<Name>_USERNAME and PARAM_<Name>_PASSWORD. Optional ones are unset when left empty.");
-            lines.AddRange(parameters.Select(p => p.Required
+            lines.AddRange(parameters.Select(p => p.IsMultiSelect
+                // Several choices arrive one per line: read them into an array.
+                ? $"mapfile -t {p.Name.ToLowerInvariant()} <<< \"${{PARAM_{p.Name}-}}\""
+                : p.Required
                 ? $"{p.Name.ToLowerInvariant()}=\"$PARAM_{p.Name}\""
                 : $"{p.Name.ToLowerInvariant()}=\"${{PARAM_{p.Name}-}}\""));
             lines.Add("");
@@ -492,6 +513,7 @@
                 ParameterType.Checkbox => "[switch]",
                 ParameterType.Date or ParameterType.DateTime => "[datetime]",
                 ParameterType.Credential => "[pscredential]",
+                ParameterType.Select when p.Multiple => "[string[]]",
                 _ => "[string]",
             };
             var attribute = p.Required ? "[Parameter(Mandatory)] " : "";

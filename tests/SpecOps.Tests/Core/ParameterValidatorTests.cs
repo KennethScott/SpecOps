@@ -138,6 +138,82 @@ public class ParameterValidatorTests
     }
 
     [Fact]
+    public void Multi_select_takes_listed_choices_one_per_line_within_its_counts()
+    {
+        ScriptParameterDefinition[] defs =
+        [
+            new()
+            {
+                Name = "Env",
+                Type = ParameterType.Select,
+                Multiple = true,
+                Min = 2,
+                Max = 3,
+                Options =
+                {
+                    new() { Value = "dev" },
+                    new() { Value = "test" },
+                    new() { Value = "prod" },
+                    new() { Value = "dr" },
+                },
+            },
+        ];
+
+        var result = ParameterValidator.Validate(defs, Input("dev\r\n test \ndev\n\nprod"));
+        Assert.True(result.IsValid);
+        Assert.Equal(["dev", "test", "prod"], Assert.IsType<string[]>(result.Values["Env"]));
+
+        Assert.Equal("Choose only listed options.", ParameterValidator.Validate(defs, Input("dev\nqa")).Errors["Env"]);
+        Assert.Equal("Choose at least 2.", ParameterValidator.Validate(defs, Input("dev")).Errors["Env"]);
+        Assert.Equal(
+            "Choose at most 3.",
+            ParameterValidator.Validate(defs, Input("dev\ntest\nprod\ndr")).Errors["Env"]
+        );
+        Assert.False(ParameterValidator.Validate(defs, Input("")).Errors.ContainsKey("Env"));
+
+        static Dictionary<string, string?> Input(string value) => new() { ["Env"] = value };
+    }
+
+    [Fact]
+    public void Multi_select_filled_by_a_script_checks_each_choice()
+    {
+        ScriptParameterDefinition[] defs =
+        [
+            new()
+            {
+                Name = "Server",
+                Type = ParameterType.Select,
+                Multiple = true,
+                Required = true,
+                ChoicesFrom = "ListServers.ps1",
+            },
+        ];
+        var listed = new Dictionary<string, IReadOnlyList<SelectOption>>
+        {
+            ["Server"] = [new() { Value = "web01" }, new() { Value = "web02" }],
+        };
+
+        var ok = ParameterValidator.Validate(
+            defs,
+            new Dictionary<string, string?> { ["Server"] = "web02\nweb01" },
+            listed
+        );
+        Assert.Equal(["web02", "web01"], Assert.IsType<string[]>(ok.Values["Server"]));
+        Assert.Equal(
+            "Choose only listed options.",
+            ParameterValidator
+                .Validate(defs, new Dictionary<string, string?> { ["Server"] = "web01\ndb01" }, listed)
+                .Errors["Server"]
+        );
+        Assert.Equal(
+            "Required.",
+            ParameterValidator.Validate(defs, new Dictionary<string, string?> { ["Server"] = "\n" }, listed).Errors[
+                "Server"
+            ]
+        );
+    }
+
+    [Fact]
     public void Dates_times_and_checkboxes_are_typed()
     {
         var result = ParameterValidator.Validate(

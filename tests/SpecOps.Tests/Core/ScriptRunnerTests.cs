@@ -128,6 +128,25 @@ public class ScriptRunnerTests : IDisposable
         Assert.Equal(["Widget x 3 loud=True user=tester ip=127.0.0.1"], Lines(records, OutputKind.Output));
     }
 
+    private static readonly string[] TwoNames = ["web 01", "db01"];
+
+    [Fact]
+    public async Task A_multi_select_arrives_as_a_string_array()
+    {
+        var run = _runner.Start(
+            Code(
+                "param([string[]]$Names) \"$($Names.Count): $($Names -join '|')\"",
+                new Dictionary<string, object> { ["Names"] = TwoNames }
+            )
+        );
+
+        var records = await CompleteAsync(run);
+
+        Assert.Equal(RunStatus.Succeeded, run.Status);
+        Assert.Equal(["2: web 01|db01"], Lines(records, OutputKind.Output));
+        Assert.Equal("web 01, db01", run.Parameters["Names"]);
+    }
+
     [Fact]
     public async Task Passes_every_parameter_type_including_credentials()
     {

@@ -1,0 +1,300 @@
+@* A searchable drop-down: type to filter the list, pick one option or (with Multiple) any number of them, shown as
+   chips. Follows the ARIA combobox pattern: focus stays in the text box, and the arrows, Enter, Esc and Backspace work
+   the list (specops.js stops Enter submitting the form). *@
+@inject IJSRuntime JS
+
+<div class="relative">
+    <div class="input flex cursor-text flex-wrap items-center gap-1.5 py-1.5 focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/30 @(Invalid ? "input-invalid" : null) @(Disabled ? "cursor-not-allowed opacity-60" : null)"
+         @onclick="OpenFromClickAsync">
+        @if (Multiple)
+        {
+            @foreach (var value in Values)
+            {
+                <span class="inline-flex max-w-full items-center gap-1 rounded-md bg-slate-100 py-0.5 pr-1 pl-2 text-xs font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                    <span class="truncate">@LabelOf(value)</span>
+                    <button type="button" tabindex="-1" class="rounded-sm p-0.5 hover:bg-slate-200 disabled:pointer-events-none dark:hover:bg-slate-700"
+                            aria-label="@($"Remove {LabelOf(value)}")" disabled="@Disabled"
+                            @onmousedown:preventDefault @onclick="() => RemoveAsync(value)" @onclick:stopPropagation>
+                        <Icon Name="x" Class="size-3" />
+                    </button>
+                </span>
+            }
+        }
+        <input @ref="_input" id="@Id" data-combobox type="text" role="combobox" autocomplete="off" spellcheck="false"
+               class="min-w-16 flex-1 border-0 bg-transparent px-1 py-0.5 text-sm outline-none placeholder:text-slate-400 disabled:cursor-not-allowed dark:placeholder:text-slate-500"
+               value="@InputText" placeholder="@InputPlaceholder" disabled="@Disabled"
+               aria-expanded="@(_open ? "true" : "false")" aria-controls="@ListId" aria-autocomplete="list"
+               aria-activedescendant="@(_open && _active < _visible.Count ? OptionId(_active) : null)"
+               aria-required="@(Required ? "true" : null)" aria-invalid="@(Invalid ? "true" : null)" aria-busy="@(Busy ? "true" : null)"
+               @oninput="OnInput" @onkeydown="OnKeyDownAsync" @onfocus="Open" @onblur="Close" />
+        @if (Values.Count > 0 && !Disabled)
+        {
+            <button type="button" tabindex="-1" class="rounded-sm p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                    aria-label="Clear" title="Clear" @onmousedown:preventDefault @onclick="ClearAsync" @onclick:stopPropagation>
+                <Icon Name="x" Class="size-4" />
+            </button>
+        }
+        <Icon Name="chevron-down" Class="size-4 shrink-0 text-slate-400" />
+    </div>
+
+    @if (_open)
+    {
+        <div class="absolute z-20 mt-1 w-full overflow-hidden rounded-lg border border-slate-200 bg-white text-sm shadow-lg dark:border-slate-700 dark:bg-slate-900">
+            @if (Multiple && _matches.Count > 0)
+            {
+                <div class="flex items-center justify-between border-b border-slate-200 px-3 py-1.5 text-xs dark:border-slate-800">
+                    <span class="text-slate-500 dark:text-slate-400">@Values.Count selected</span>
+                    <span class="flex gap-3">
+                        @if (CanSelectAll)
+                        {
+                            <button type="button" tabindex="-1" class="font-medium text-brand-700 hover:underline dark:text-brand-500"
+                                    @onmousedown:preventDefault @onclick="SelectMatchesAsync">@(string.IsNullOrEmpty(_query) ? "Select all" : "Select matches")</button>
+                        }
+                        <button type="button" tabindex="-1" class="font-medium text-brand-700 hover:underline disabled:opacity-50 dark:text-brand-500"
+                                disabled="@(Values.Count == 0)" @onmousedown:preventDefault @onclick="ClearAsync">Clear</button>
+                    </span>
+                </div>
+            }
+            <div id="@ListId" role="listbox" class="max-h-64 overflow-y-auto py-1" aria-multiselectable="@(Multiple ? "true" : null)">
+                @for (var i = 0; i < _visible.Count; i++)
+                {
+                    var index = i;
+                    var option = _visible[index];
+                    var selected = IsSelected(option.Value);
+                    <div id="@OptionId(index)" role="option" aria-selected="@(selected ? "true" : "false")"
+                         class="flex cursor-pointer items-center gap-2 px-3 py-1.5 @(index == _active ? "bg-brand-50 dark:bg-brand-950" : "hover:bg-slate-50 dark:hover:bg-slate-800")"
+                         @onmousedown:preventDefault @onclick="() => PickAsync(option)">
+                        @if (Multiple)
+                        {
+                            <span class="flex size-4 shrink-0 items-center justify-center rounded border @(selected ? "border-brand-600 bg-brand-600 text-white" : "border-slate-300 dark:border-slate-600")">
+                                @if (selected)
+                                {
+                                    <Icon Name="check" Class="size-3" />
+                                }
+                            </span>
+                        }
+                        <span class="min-w-0 flex-1 truncate">@option.DisplayLabel</span>
+                        @if (!Multiple && selected)
+                        {
+                            <Icon Name="check" Class="size-4 shrink-0 text-brand-600" />
+                        }
+                    </div>
+                }
+            </div>
+            @if (_matches.Count == 0)
+            {
+                <p class="px-3 py-2 text-slate-500 dark:text-slate-400">@(Options.Count == 0 ? "No choices available" : "No matches")</p>
+            }
+            else if (_matches.Count > _visible.Count)
+            {
+                <p class="border-t border-slate-200 px-3 py-1.5 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                    Showing @_visible.Count of @_matches.Count; type to narrow the list.
+                </p>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>Options rendered at once; the rest are reached by typing, so a long list stays quick.</summary>
+    internal const int ShownLimit = 100;
+
+    private ElementReference _input;
+    private bool _open;
+    private string _query = "";
+    private int _active;
+    private bool _reveal;
+    private List<SelectOption> _matches = [];
+    private List<SelectOption> _visible = [];
+
+    /// <summary>The text box's id, for a &lt;label for&gt;.</summary>
+    [Parameter, EditorRequired]
+    public string Id { get; set; } = "";
+
+    [Parameter]
+    public IReadOnlyList<SelectOption> Options { get; set; } = [];
+
+    /// <summary>The chosen values: at most one unless <see cref="Multiple"/>.</summary>
+    [Parameter]
+    public IReadOnlyList<string> Values { get; set; } = [];
+
+    [Parameter]
+    public EventCallback<IReadOnlyList<string>> ValuesChanged { get; set; }
+
+    [Parameter]
+    public bool Multiple { get; set; }
+
+    /// <summary>Offer "Select all" in a multi-select (off when only so many may be chosen).</summary>
+    [Parameter]
+    public bool CanSelectAll { get; set; } = true;
+
+    [Parameter]
+    public string? Placeholder { get; set; }
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    [Parameter]
+    public bool Required { get; set; }
+
+    [Parameter]
+    public bool Invalid { get; set; }
+
+    [Parameter]
+    public bool Busy { get; set; }
+
+    private string ListId => $"{Id}-list";
+
+    private string OptionId(int index) => $"{Id}-option-{index}";
+
+    private string InputText => Multiple || _open ? _query : Values.Count > 0 ? LabelOf(Values[0]) : "";
+
+    // Open on a single select: the chosen option stays visible as the hint while typing a new search.
+    private string? InputPlaceholder =>
+        Multiple ? (Values.Count > 0 ? null : Placeholder)
+        : _open && Values.Count > 0 ? LabelOf(Values[0])
+        : Placeholder;
+
+    private bool IsSelected(string value) => Values.Contains(value, StringComparer.Ordinal);
+
+    private string LabelOf(string value) =>
+        Options.FirstOrDefault(o => string.Equals(o.Value, value, StringComparison.Ordinal))?.DisplayLabel ?? value;
+
+    protected override void OnParametersSet()
+    {
+        if (Disabled)
+        {
+            _open = false;
+        }
+
+        Filter();
+    }
+
+    private void Filter()
+    {
+        _matches = string.IsNullOrWhiteSpace(_query)
+            ? [.. Options]
+            : [.. Options.Where(o => o.DisplayLabel.Contains(_query.Trim(), StringComparison.OrdinalIgnoreCase)
+                                     || o.Value.Contains(_query.Trim(), StringComparison.OrdinalIgnoreCase))];
+        _visible = _matches.Count > ShownLimit ? _matches[..ShownLimit] : _matches;
+        _active = Math.Clamp(_active, 0, Math.Max(0, _visible.Count - 1));
+    }
+
+    private void Open()
+    {
+        if (_open || Disabled)
+        {
+            return;
+        }
+
+        _open = true;
+        _query = "";
+        Filter();
+
+        // Start on the chosen option, so the arrows carry on from it.
+        _active = Math.Max(0, Values.Count > 0 ? _visible.FindIndex(o => string.Equals(o.Value, Values[0], StringComparison.Ordinal)) : 0);
+        _reveal = true;
+    }
+
+    private void Close()
+    {
+        _open = false;
+        _query = "";
+        Filter();
+    }
+
+    private async Task OpenFromClickAsync()
+    {
+        if (Disabled)
+        {
+            return;
+        }
+
+        Open();
+        await _input.FocusAsync();
+    }
+
+    private void OnInput(ChangeEventArgs e)
+    {
+        _query = e.Value?.ToString() ?? "";
+        _open = true;
+        _active = 0;
+        Filter();
+    }
+
+    private async Task OnKeyDownAsync(KeyboardEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case "ArrowDown" when !_open:
+            case "Enter" when !_open:
+                Open();
+                break;
+            case "ArrowDown":
+                _active = Math.Min(_active + 1, _visible.Count - 1);
+                _reveal = true;
+                break;
+            case "ArrowUp":
+                _active = Math.Max(_active - 1, 0);
+                _reveal = true;
+                break;
+            case "Home" when _open && _query.Length == 0:
+                _active = 0;
+                _reveal = true;
+                break;
+            case "End" when _open && _query.Length == 0:
+                _active = _visible.Count - 1;
+                _reveal = true;
+                break;
+            case "Enter" when _active < _visible.Count:
+                await PickAsync(_visible[_active]);
+                break;
+            case "Escape":
+                Close();
+                break;
+            case "Backspace" when Multiple && _query.Length == 0 && Values.Count > 0:
+                await RemoveAsync(Values[^1]);
+                break;
+        }
+    }
+
+    private async Task PickAsync(SelectOption option)
+    {
+        if (!Multiple)
+        {
+            Close();
+            await ValuesChanged.InvokeAsync([option.Value]);
+            return;
+        }
+
+        await ValuesChanged.InvokeAsync(
+            IsSelected(option.Value) ? [.. Values.Where(v => !string.Equals(v, option.Value, StringComparison.Ordinal))] : [.. Values, option.Value]
+        );
+    }
+
+    private Task RemoveAsync(string value) =>
+        ValuesChanged.InvokeAsync([.. Values.Where(v => !string.Equals(v, value, StringComparison.Ordinal))]);
+
+    private Task SelectMatchesAsync() =>
+        ValuesChanged.InvokeAsync([.. Values, .. _matches.Select(o => o.Value).Where(v => !IsSelected(v))]);
+
+    private Task ClearAsync() => ValuesChanged.InvokeAsync([]);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_reveal || !_open || _visible.Count == 0)
+        {
+            return;
+        }
+
+        _reveal = false;
+        try
+        {
+            await JS.InvokeVoidAsync("specops.revealOption", OptionId(_active));
+        }
+        catch (JSDisconnectedException)
+        {
+            // The page is gone; nothing to scroll.
+        }
+    }
+}

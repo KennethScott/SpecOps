@@ -68,7 +68,12 @@ function downloadText(fileName: string, text: string): void {
   }, 1000);
 }
 
-const specops = { storage, applyTheme, toggleTheme, isDark, scrollToBottom, copyText, downloadText };
+/** Scrolls a combobox's highlighted option into view in its list. */
+function revealOption(id: string): void {
+  document.getElementById(id)?.scrollIntoView({ block: 'nearest' });
+}
+
+const specops = { storage, applyTheme, toggleTheme, isDark, scrollToBottom, copyText, downloadText, revealOption };
 
 declare global {
   interface Window {
@@ -82,6 +87,18 @@ window.specops = specops;
 document.addEventListener('click', (event) => {
   if (event.target instanceof Element && event.target.closest('[data-theme-toggle]')) {
     toggleTheme();
+  }
+});
+
+// In a combobox, Enter picks the highlighted option (not submit the form) and the arrows move through the list (not
+// the caret). Blazor can't decide this per key, so it's done here.
+document.addEventListener('keydown', (event) => {
+  if (
+    event.target instanceof Element &&
+    event.target.matches('[data-combobox]') &&
+    ['Enter', 'ArrowDown', 'ArrowUp'].includes(event.key)
+  ) {
+    event.preventDefault();
   }
 });
 

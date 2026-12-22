@@ -74,6 +74,24 @@ public class PythonScriptTests : IDisposable
     private static string[] Lines(IEnumerable<OutputRecord> records, OutputKind kind) =>
         [.. records.Where(r => r.Stream == kind).Select(r => r.Text)];
 
+    private static readonly string[] TwoNames = ["web 01", "db01"];
+
+    [Fact]
+    public async Task A_multi_select_arrives_as_a_list()
+    {
+        var run = _runner.Start(
+            Script(
+                "from specops import params\nprint(type(params.Names).__name__, len(params.Names), '|'.join(params.Names))",
+                new Dictionary<string, object> { ["Names"] = TwoNames }
+            )
+        );
+
+        var records = await CompleteAsync(run);
+
+        Assert.Equal(RunStatus.Succeeded, run.Status);
+        Assert.Equal(["list 2 web 01|db01"], Lines(records, OutputKind.Output));
+    }
+
     [Fact]
     public async Task Passes_typed_parameters_credentials_and_context()
     {

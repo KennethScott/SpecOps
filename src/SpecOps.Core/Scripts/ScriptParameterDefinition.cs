@@ -34,13 +34,13 @@ public sealed class ScriptParameterDefinition
 
     public bool Required { get; set; }
 
-    /// <summary>Initial value shown in the form.</summary>
+    /// <summary>Initial value shown in the form. For a Select with <see cref="Multiple"/>, one value per line.</summary>
     public string? Default { get; set; }
 
-    /// <summary>Minimum for Number/Range.</summary>
+    /// <summary>Minimum for Number/Range; for a Select with <see cref="Multiple"/>, the fewest choices to pick.</summary>
     public double? Min { get; set; }
 
-    /// <summary>Maximum for Number/Range.</summary>
+    /// <summary>Maximum for Number/Range; for a Select with <see cref="Multiple"/>, the most choices to pick.</summary>
     public double? Max { get; set; }
 
     /// <summary>Step for Number/Range.</summary>
@@ -58,6 +58,25 @@ public sealed class ScriptParameterDefinition
     /// objects with a Value property (and optionally Label) work too.
     /// </summary>
     public string? ChoicesFrom { get; set; }
+
+    /// <summary>
+    /// For Select: pick any number of the choices. PowerShell gets them as a string array, Python as a list, and Bash
+    /// one per line.
+    /// </summary>
+    public bool Multiple { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsMultiSelect => Type == ParameterType.Select && Multiple;
+
+    /// <summary>Splits a multi-select form value (one choice per line) into its choices.</summary>
+    public static IReadOnlyList<string> SplitValues(string? value) =>
+        string.IsNullOrEmpty(value)
+            ? []
+            : value.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>Joins choices into a multi-select form value.</summary>
+    public static string? JoinValues(IEnumerable<string> values) =>
+        string.Join('\n', values) is { Length: > 0 } joined ? joined : null;
 
     [System.Text.Json.Serialization.JsonIgnore]
     public bool HasDynamicChoices => Type == ParameterType.Select && !string.IsNullOrWhiteSpace(ChoicesFrom);

@@ -222,6 +222,8 @@ internal sealed record WorkerParameter(string Name, string Type, string Value, s
         value switch
         {
             string text => new(name, "string", text),
+            // A multi-select's choices never hold a line break (they're one per line in the form).
+            string[] list => new(name, "strings", string.Join('\n', list)),
             int number => new(name, "int", number.ToString(Invariant)),
             double number => new(name, "double", number.ToString("R", Invariant)),
             bool flag => new(name, "bool", flag ? "true" : "false"),
@@ -242,6 +244,7 @@ internal sealed record WorkerParameter(string Name, string Type, string Value, s
         Type switch
         {
             "string" => Value,
+            "strings" => Value.Length == 0 ? Array.Empty<string>() : Value.Split('\n'),
             "int" => int.Parse(Value, Invariant),
             "double" => double.Parse(Value, Invariant),
             "bool" => string.Equals(Value, "true", StringComparison.Ordinal),

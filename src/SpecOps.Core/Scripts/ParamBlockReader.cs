@@ -104,7 +104,10 @@ public static class ParamBlockReader
             }
         }
 
-        if (definition.Type == ParameterType.Select && definition.Default is { } selected)
+        // [string[]] with ValidateSet: pick any number of the options.
+        definition.Multiple = definition.Type == ParameterType.Select && parameter.StaticType.IsArray;
+
+        if (definition.Type == ParameterType.Select && !definition.Multiple && definition.Default is { } selected)
         {
             // Match ValidateSet's case-insensitivity, so the default is one of the options.
             definition.Default = definition
@@ -187,6 +190,11 @@ public static class ParamBlockReader
                     definition.Options.Add(new SelectOption { Value = value });
                 }
 
+                break;
+
+            case "VALIDATECOUNT" when positional.Count == 2:
+                definition.Min = Number(positional[0]);
+                definition.Max = Number(positional[1]);
                 break;
 
             case "VALIDATERANGE" when positional.Count == 2:

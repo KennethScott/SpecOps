@@ -70,6 +70,7 @@ public sealed record ScriptRunRequest
                 SensitiveParameters.Contains(p.Key) ? MaskedValue
                 // A vault credential: show which account, never the password.
                 : p.Value is System.Management.Automation.PSCredential credential ? credential.UserName
+                : p.Value is string[] list ? string.Join(", ", list)
                 : Convert.ToString(p.Value, CultureInfo.InvariantCulture) ?? "",
             StringComparer.OrdinalIgnoreCase
         );

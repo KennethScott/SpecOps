@@ -87,20 +87,41 @@ public sealed partial class ScriptTests(SpecOpsApp app)
         await app.WithDiagnosticsAsync(page, async () =>
         {
             // Disabled while ListProcesses.ps1 runs, then filled with the running processes.
-            var process = page.GetByRole(AriaRole.Combobox, new() { Name = "Process" });
-            await Expect(process).ToBeEnabledAsync();
-            // One that's still running when the script runs: the app itself (its worker runs ListProcesses.ps1).
-            var listed = await process
-                .Locator("option")
-                .EvaluateAllAsync<string[]>("options => options.map(o => o.value)");
-            var chosen = listed.FirstOrDefault(v => v is "dotnet" or "SpecOps.Web" or "SpecOps.E2E" or "testhost");
-            Assert.NotNull(chosen);
-            await process.SelectOptionAsync(chosen);
+            var processes = page.GetByRole(AriaRole.Combobox, new() { Name = "Processes" });
+            await Expect(processes).ToBeEnabledAsync();
+            await processes.ClickAsync();
+            var options = page.GetByRole(AriaRole.Option);
+            await Expect(options.First).ToBeVisibleAsync();
+
+            // Ones still running when the script runs: the app itself (its worker runs ListProcesses.ps1). Labels
+            // read "name" or "name (N running)".
+            var listed = (await options.AllInnerTextsAsync()).Select(t => t.Split(" (")[0].Trim()).ToList();
+            string[] chosen =
+            [
+                .. listed.Where(n => n is "dotnet" or "SpecOps.Web" or "SpecOps.E2E" or "testhost" or "pwsh").Take(2),
+            ];
+            Assert.NotEmpty(chosen);
+
+            // Type to narrow the list, then pick; the list stays open for more.
+            foreach (var name in chosen)
+            {
+                await processes.FillAsync(name);
+                await options.Filter(new() { HasTextRegex = new($"^{Regex.Escape(name)}( \\(|$)") }).ClickAsync();
+            }
+
+            await processes.PressAsync("Escape");
+            foreach (var name in chosen)
+            {
+                await Expect(page.GetByRole(AriaRole.Button, new() { Name = $"Remove {name}" })).ToBeVisibleAsync();
+            }
 
             await page.GetByRole(AriaRole.Button, new() { Name = "Run", Exact = true }).ClickAsync();
 
             await Expect(page.GetByText("Succeeded", new() { Exact = true })).ToBeVisibleAsync();
-            await Expect(page.GetByRole(AriaRole.Log)).ToContainTextAsync(chosen);
+            foreach (var name in chosen)
+            {
+                await Expect(page.GetByRole(AriaRole.Log)).ToContainTextAsync(name);
+            }
         });
     }
 

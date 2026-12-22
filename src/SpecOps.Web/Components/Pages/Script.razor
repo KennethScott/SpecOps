@@ -163,9 +163,18 @@
         _error = null;
     }
 
-    /// <summary>The parameter's Default, if the script listed it.</summary>
-    private string? ListedDefault(ScriptParameterDefinition p) =>
-        _choices.GetValueOrDefault(p.Name)?.Options?.FirstOrDefault(o => string.Equals(o.Value, p.Default, StringComparison.Ordinal))?.Value;
+    /// <summary>The parameter's Default (for a multi-select, those of its lines) that the script listed.</summary>
+    private string? ListedDefault(ScriptParameterDefinition p) => Listed(p, p.Default);
+
+    /// <summary>Of a form value, the choices the script listed (one per line for a multi-select).</summary>
+    private string? Listed(ScriptParameterDefinition p, string? value)
+    {
+        var options = _choices.GetValueOrDefault(p.Name)?.Options ?? [];
+        bool IsListed(string v) => options.Any(o => string.Equals(o.Value, v, StringComparison.Ordinal));
+        return p.Multiple
+            ? ScriptParameterDefinition.JoinValues(ScriptParameterDefinition.SplitValues(value).Where(IsListed))
+            : value is not null && IsListed(value) ? value : null;
+    }
 
     /// <summary>Lists a drop-down's choices in the background; the field shows "Loading…" meanwhile.</summary>
     private void LoadChoices(ScriptParameterDefinition parameter, bool refresh)
@@ -205,12 +214,8 @@
                 state.Options = result.Options;
             }
 
-            // Keep the chosen value only if it's still listed; otherwise start from the default.
-            var value = _values.GetValueOrDefault(parameter.Name);
-            if (state.Options is not { } options || !options.Any(o => string.Equals(o.Value, value, StringComparison.Ordinal)))
-            {
-                _values[parameter.Name] = ListedDefault(parameter);
-            }
+            // Keep what's chosen if it's still listed; otherwise start from the default.
+            _values[parameter.Name] = Listed(parameter, _values.GetValueOrDefault(parameter.Name)) ?? ListedDefault(parameter);
 
             await InvokeAsync(StateHasChanged);
         }

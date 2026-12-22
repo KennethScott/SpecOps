@@ -74,6 +74,24 @@ public class BashScriptTests : IDisposable
     private static string[] Lines(IEnumerable<OutputRecord> records, OutputKind kind) =>
         [.. records.Where(r => r.Stream == kind).Select(r => r.Text)];
 
+    private static readonly string[] TwoNames = ["web 01", "db01"];
+
+    [Fact]
+    public async Task A_multi_select_arrives_one_choice_per_line()
+    {
+        var run = _runner.Start(
+            Script(
+                "mapfile -t names <<< \"$PARAM_Names\"\necho \"${#names[@]}: ${names[0]}|${names[1]}\"",
+                new Dictionary<string, object> { ["Names"] = TwoNames }
+            )
+        );
+
+        var records = await CompleteAsync(run);
+
+        Assert.Equal(RunStatus.Succeeded, run.Status);
+        Assert.Equal(["2: web 01|db01"], Lines(records, OutputKind.Output));
+    }
+
     [Fact]
     public async Task Passes_parameters_credentials_and_context_as_environment_variables()
     {

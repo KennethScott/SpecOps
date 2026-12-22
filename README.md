@@ -19,7 +19,8 @@ any OpenID Connect provider for sign-in, and keeps its data in SQLite.
 
 - **Forms generated from parameters:** text, text area, number, range slider, date, time, date and time, email,
   password, drop-down, checkbox and stored credential, with required fields, min/max, regex patterns and suggestions.
-  A drop-down's choices can come from a script that runs when the form opens (servers, groups, mailboxes).
+  Drop-downs are searchable, can allow picking several choices, and can get their choices from a script that runs when
+  the form opens (servers, groups, mailboxes).
 - **Live output:** every PowerShell stream (output, errors, warnings, information, verbose, debug, progress) streams
   to the browser as it happens, and Python and Bash scripts get the same streams through a small helper. Refreshing the page or reconnecting loses nothing, and runs can be cancelled.
 - **Results:** objects a script outputs are also shown as sortable, filterable tables and can be exported to CSV or JSON.
@@ -126,10 +127,11 @@ list from that block in the editor. Python scripts read them as `params.Name`, a
 | `Type`                                | `Text`, `TextArea`, `Number`, `Range`, `Date`, `Time`, `DateTime`, `Email`, `Password`, `Select`, `Checkbox` or `Credential`. |
 | `Label`, `Description`, `Placeholder` | How the field is presented.                                                                                                   |
 | `Required`, `Default`                 | Whether a value is needed, and the initial value.                                                                             |
-| `Min`, `Max`, `Step`                  | For `Number` and `Range`.                                                                                                     |
+| `Min`, `Max`, `Step`                  | For `Number` and `Range`. For a `Select` with `Multiple`, the fewest and most choices to pick.                                |
 | `Pattern`                             | A regex the whole value must match (text-like types).                                                                         |
 | `Options`                             | Choices for `Select` (`Value` and `Label`); for `Credential`, the stored credentials allowed.                                 |
 | `ChoicesFrom`                         | For `Select`, instead of `Options`: a script that lists the choices (see [Choices from a script](#choices-from-a-script)).    |
+| `Multiple`                            | For `Select`: pick any number of the choices (see [Picking several](#picking-several)).                                       |
 | `Suggestions`                         | Values suggested as you type in free-text fields.                                                                             |
 | `Sensitive`                           | Never log or store the value (always on for `Password`).                                                                      |
 
@@ -137,6 +139,24 @@ Values are validated on the server and passed to the script with their proper ty
 `Date` and `DateTime` as `DateTime`, `Time` as `TimeSpan`, `Checkbox` as `bool` (it works with `[switch]`), and
 `Credential` as `PSCredential`. Python gets the equivalents: `int` or `float`, `datetime`, `time` (or `timedelta`),
 `bool`, and a credential with `.username` and `.password`. Bash gets text: see [Bash scripts](#bash-scripts).
+
+A `Select` is a searchable list: type to filter by label or value, use the arrow keys and Enter to pick, and Esc to
+close. Long lists show the first 100 matches until you type more.
+
+### Picking several
+
+With `"Multiple": true`, users can pick any number of a `Select`'s choices (fixed `Options` or from `ChoicesFrom`).
+They show as chips, and the list has **Select all** and **Clear**. `Min` and `Max` set how many must be picked, and
+`Default` lists the initially chosen values one per line. Each choice is checked on the server.
+
+| Language   | The script gets                                                      |
+| ---------- | -------------------------------------------------------------------- |
+| PowerShell | A string array: declare `[string[]]$Name`.                           |
+| Python     | A list of strings: `for server in params.Servers:`.                  |
+| Bash       | The choices one per line: `mapfile -t servers <<< "$PARAM_Servers"`. |
+
+In PowerShell, `[ValidateSet(...)][string[]]$Name` becomes a multi-select when you create the parameters from the
+`param()` block, and `[ValidateCount(1, 3)]` sets `Min` and `Max`. Run history shows the choices separated by commas.
 
 ### Choices from a script
 
@@ -325,7 +345,7 @@ result "$(jq -c '.[0]' accounts.json)"               # ... or one JSON object pe
 | `result [--type TYPE] NAME VALUE...`         | Results (one table per type)                       |
 
 Every value is text: numbers as `42` or `0.5`, checkboxes as `true` or `false`, dates as `2026-12-20` and date-times
-as `2026-12-20T14:30:00`, times as `14:30:00`. Optional parameters left empty aren't set, so use `${PARAM_Name-}`
+as `2026-12-20T14:30:00`, times as `14:30:00`, and a multi-select's choices one per line. Optional parameters left empty aren't set, so use `${PARAM_Name-}`
 with `set -u`. A credential parameter sets `PARAM_<Name>_USERNAME` and `PARAM_<Name>_PASSWORD` (and `PARAM_<Name>`
 to the user name). The run context is in `SPECOPS_USER`, `SPECOPS_CLIENT_IP`, `SPECOPS_RUN_ID`, `SPECOPS_SCRIPT_ID`,
 `SPECOPS_SCRIPT_NAME` and `SPECOPS_OUTPUT_DIR` (see [Output files](#output-files)).

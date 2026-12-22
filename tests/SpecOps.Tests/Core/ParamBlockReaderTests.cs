@@ -85,6 +85,20 @@ public sealed class ParamBlockReaderTests
     }
 
     [Fact]
+    public void A_string_array_with_a_validate_set_is_a_multi_select()
+    {
+        var result = ParamBlockReader.Read(
+            "param([ValidateSet('eu', 'us')][ValidateCount(1, 2)][string[]]$Regions, [ValidateSet('a')][string]$One)"
+        );
+
+        var regions = Find(result, "Regions");
+        Assert.Equal(ParameterType.Select, regions.Type);
+        Assert.True(regions.Multiple);
+        Assert.Equal((1, 2), (regions.Min, regions.Max));
+        Assert.False(Find(result, "One").Multiple);
+    }
+
+    [Fact]
     public void PSCredential_parameters_become_vault_credentials()
     {
         var result = ParamBlockReader.Read(

@@ -151,6 +151,52 @@ public class ConfigurationValidationTests
     }
 
     [Fact]
+    public void Multiple_is_for_selects_and_counts_whole_choices()
+    {
+        var options = Valid();
+        options
+            .Scripts[0]
+            .Parameters.Add(
+                new ScriptParameterDefinition
+                {
+                    Name = "Env",
+                    Type = ParameterType.Select,
+                    Multiple = true,
+                    Min = 1,
+                    Max = 2,
+                    Default = "dev\nprod",
+                    Options =
+                    {
+                        new SelectOption { Value = "dev" },
+                        new SelectOption { Value = "prod" },
+                    },
+                }
+            );
+        Assert.Empty(Errors(options));
+
+        options.Scripts[0].Parameters.Add(new ScriptParameterDefinition { Name = "Note", Multiple = true });
+        options
+            .Scripts[0]
+            .Parameters.Add(
+                new ScriptParameterDefinition
+                {
+                    Name = "Region",
+                    Type = ParameterType.Select,
+                    Multiple = true,
+                    Max = 0.5,
+                    Default = "eu\nmars",
+                    Options = { new SelectOption { Value = "eu" } },
+                }
+            );
+        var errors = Errors(options).ToList();
+
+        Assert.Equal(3, errors.Count);
+        Assert.Contains(errors, e => e.Contains("Multiple only applies to Select", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.Contains("whole numbers", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.Contains("Default 'mars'", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Rejects_impossible_runner_limits()
     {
         var options = Valid();

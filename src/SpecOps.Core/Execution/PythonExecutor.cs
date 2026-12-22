@@ -90,6 +90,15 @@ internal sealed class PythonExecutor(ILogger logger, TimeProvider time) : Proces
             case string text:
                 json.WriteStringValue(text);
                 break;
+            case string[] list:
+                json.WriteStartArray();
+                foreach (var item in list)
+                {
+                    json.WriteStringValue(item);
+                }
+
+                json.WriteEndArray();
+                break;
             case int number:
                 json.WriteNumberValue(number);
                 break;
