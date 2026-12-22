@@ -458,4 +458,59 @@ public class ScriptRunnerTests : IDisposable
 
         Assert.Equal(ScriptRunRequest.MaskedValue, run.Parameters["Password"]);
     }
+
+    [Fact]
+    public async Task Choices_are_output_lines_and_are_not_kept_as_runs()
+    {
+        var result = await _runner.ListChoicesAsync(
+            Code("'beta'; \"alpha`tAlpha ($($SpecOps.User))\"; ''; 'beta'"),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Null(result.Error);
+        Assert.Equal(["beta", "alpha"], result.Options.Select(o => o.Value));
+        Assert.Equal(["beta", "Alpha (tester)"], result.Options.Select(o => o.DisplayLabel));
+        Assert.Empty(_runner.Runs);
+    }
+
+    [Fact]
+    public async Task Choices_can_be_objects_with_a_value_and_label()
+    {
+        var result = await _runner.ListChoicesAsync(
+            Code("[pscustomobject]@{ Value = 'a'; Label = 'Alpha' }; [pscustomobject]@{ Value = 'b' }"),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal(["a", "b"], result.Options.Select(o => o.Value));
+        Assert.Equal(["Alpha", "b"], result.Options.Select(o => o.DisplayLabel));
+    }
+
+    [Fact]
+    public async Task A_failing_choices_script_reports_its_error()
+    {
+        var result = await _runner.ListChoicesAsync(
+            Code("throw 'directory unavailable'"),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.False(result.Succeeded);
+        Assert.Empty(result.Options);
+        Assert.Contains("directory unavailable", result.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_slow_choices_script_times_out()
+    {
+        using var runner = new ScriptRunner(
+            TestOptions.Create(o => o.Runner.ChoicesTimeoutSeconds = 1),
+            NullLogger<ScriptRunner>.Instance
+        );
+
+        var result = await runner.ListChoicesAsync(
+            Code("'early'; Start-Sleep -Seconds 30"),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Contains("didn't finish in time (1s)", result.Error, StringComparison.Ordinal);
+    }
 }

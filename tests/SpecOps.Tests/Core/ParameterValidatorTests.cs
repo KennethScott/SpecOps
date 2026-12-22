@@ -110,6 +110,34 @@ public class ParameterValidatorTests
     }
 
     [Fact]
+    public void Select_with_choices_from_a_script_only_accepts_listed_choices()
+    {
+        ScriptParameterDefinition[] defs =
+        [
+            new()
+            {
+                Name = "Server",
+                Type = ParameterType.Select,
+                ChoicesFrom = "ListServers.ps1",
+            },
+        ];
+        var listed = new Dictionary<string, IReadOnlyList<SelectOption>> { ["Server"] = [new() { Value = "web01" }] };
+
+        Assert.True(ParameterValidator.Validate(defs, Input("web01"), listed).IsValid);
+        Assert.Equal(
+            "Choose one of the listed options.",
+            ParameterValidator.Validate(defs, Input("db01"), listed).Errors["Server"]
+        );
+        Assert.Contains(
+            "couldn't be listed",
+            ParameterValidator.Validate(defs, Input("web01")).Errors["Server"],
+            StringComparison.Ordinal
+        );
+
+        static Dictionary<string, string?> Input(string value) => new() { ["Server"] = value };
+    }
+
+    [Fact]
     public void Dates_times_and_checkboxes_are_typed()
     {
         var result = ParameterValidator.Validate(

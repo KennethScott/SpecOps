@@ -79,6 +79,32 @@ public sealed partial class ScriptTests(SpecOpsApp app)
     }
 
     [Fact]
+    public async Task A_drop_down_filled_by_a_script_lists_choices_to_run_with()
+    {
+        var page = await app.SignedInPageAsync();
+        await page.GotoInteractiveAsync("scripts/process-details");
+
+        await app.WithDiagnosticsAsync(page, async () =>
+        {
+            // Disabled while ListProcesses.ps1 runs, then filled with the running processes.
+            var process = page.GetByRole(AriaRole.Combobox, new() { Name = "Process" });
+            await Expect(process).ToBeEnabledAsync();
+            // One that's still running when the script runs: the app itself (its worker runs ListProcesses.ps1).
+            var listed = await process
+                .Locator("option")
+                .EvaluateAllAsync<string[]>("options => options.map(o => o.value)");
+            var chosen = listed.FirstOrDefault(v => v is "dotnet" or "SpecOps.Web" or "SpecOps.E2E" or "testhost");
+            Assert.NotNull(chosen);
+            await process.SelectOptionAsync(chosen);
+
+            await page.GetByRole(AriaRole.Button, new() { Name = "Run", Exact = true }).ClickAsync();
+
+            await Expect(page.GetByText("Succeeded", new() { Exact = true })).ToBeVisibleAsync();
+            await Expect(page.GetByRole(AriaRole.Log)).ToContainTextAsync(chosen);
+        });
+    }
+
+    [Fact]
     public async Task A_run_can_be_reopened_and_is_listed_in_run_history()
     {
         var page = await app.SignedInPageAsync();

@@ -279,6 +279,30 @@ public class PythonScriptTests : IDisposable
             l.Contains("Python interpreter", StringComparison.Ordinal)
         );
     }
+
+    [Fact]
+    public async Task Choices_are_printed_lines_or_result_rows_with_a_value()
+    {
+        var printed = await _runner.ListChoicesAsync(
+            Script("print('alpha')\nprint('beta\\tBeta')"),
+            TestContext.Current.CancellationToken
+        );
+        var rows = await _runner.ListChoicesAsync(
+            Script(
+                """
+                from specops import result
+                print("ignored when there are rows with a Value")
+                result([{"Value": "a", "Label": "Alpha"}, {"Value": "b"}])
+                """
+            ),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal(["alpha", "beta"], printed.Options.Select(o => o.Value));
+        Assert.Equal("Beta", printed.Options[1].Label);
+        Assert.Equal(["a", "b"], rows.Options.Select(o => o.Value));
+        Assert.Equal(["Alpha", "b"], rows.Options.Select(o => o.DisplayLabel));
+    }
 }
 
 /// <summary>Every <see cref="PythonScriptTests"/> test again, through the script worker.</summary>

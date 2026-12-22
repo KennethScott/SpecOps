@@ -63,6 +63,12 @@ public sealed class RunnerOptions
     /// <summary>Files a run's script can leave in its output folder, in total; files past it are removed.</summary>
     public int MaxOutputFilesMegabytes { get; set; } = 100;
 
+    /// <summary>Time limit for a script that lists a drop-down's choices (Select parameters with ChoicesFrom).</summary>
+    public int ChoicesTimeoutSeconds { get; set; } = 15;
+
+    /// <summary>How long a drop-down's listed choices are reused before the script runs again; 0 runs it every time.</summary>
+    public int ChoicesCacheSeconds { get; set; } = 60;
+
     /// <summary>Console width used when formatting objects (tables, lists) to text.</summary>
     public int OutputWidth { get; set; } = 160;
 

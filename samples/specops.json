@@ -159,6 +159,23 @@
         "Path": "SystemInfo.ps1"
       },
       {
+        "Id": "process-details",
+        "Name": "Process details",
+        "CategoryId": "server",
+        "Summary": "CPU, memory and start time of a running process, picked from a list a script fills in.",
+        "Path": "ProcessDetails.ps1",
+        "Parameters": [
+          {
+            "Name": "Name",
+            "Label": "Process",
+            "Type": "Select",
+            "Required": true,
+            // A script lists the choices when the form opens (instead of fixed Options).
+            "ChoicesFrom": "ListProcesses.ps1"
+          }
+        ]
+      },
+      {
         "Id": "windows-services",
         "Name": "Windows services",
         "CategoryId": "server",

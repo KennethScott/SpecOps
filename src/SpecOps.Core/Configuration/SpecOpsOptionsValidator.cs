@@ -45,6 +45,8 @@ public sealed partial class SpecOpsOptionsValidator : IValidateOptions<SpecOpsOp
         AtLeast(nameof(runner.MaxOutputRecords), runner.MaxOutputRecords, 100);
         AtLeast(nameof(runner.MaxResultRows), runner.MaxResultRows, 0);
         AtLeast(nameof(runner.MaxOutputFilesMegabytes), runner.MaxOutputFilesMegabytes, 0);
+        AtLeast(nameof(runner.ChoicesTimeoutSeconds), runner.ChoicesTimeoutSeconds, 1);
+        AtLeast(nameof(runner.ChoicesCacheSeconds), runner.ChoicesCacheSeconds, 0);
 
         if (runner.OutputWidth is < 40 or > 2000)
         {
@@ -185,7 +187,18 @@ public sealed partial class SpecOpsOptionsValidator : IValidateOptions<SpecOpsOp
                 errors.Add($"{label}: names starting with 'SpecOps' are reserved.");
             }
 
-            if (p.Type is ParameterType.Select or ParameterType.Credential)
+            if (!string.IsNullOrWhiteSpace(p.ChoicesFrom))
+            {
+                if (p.Type != ParameterType.Select)
+                {
+                    errors.Add($"{label}: ChoicesFrom only applies to Select parameters.");
+                }
+                else if (!ScriptFileExtensions.Contains(Path.GetExtension(p.ChoicesFrom)))
+                {
+                    errors.Add($"{label}: ChoicesFrom must be a .ps1, .py or .sh script.");
+                }
+            }
+            else if (p.Type is ParameterType.Select or ParameterType.Credential)
             {
                 if (p.Options.Count == 0)
                 {
@@ -234,6 +247,11 @@ public sealed partial class SpecOpsOptionsValidator : IValidateOptions<SpecOpsOp
             );
         }
     }
+
+    private static readonly HashSet<string> ScriptFileExtensions = new(
+        [".ps1", ".py", ".sh"],
+        StringComparer.OrdinalIgnoreCase
+    );
 
     private static void AddDuplicates(string what, IEnumerable<string> values, List<string> errors)
     {

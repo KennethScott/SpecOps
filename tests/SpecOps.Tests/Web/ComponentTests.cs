@@ -68,6 +68,42 @@ public sealed class ComponentTests : IDisposable
     }
 
     [Fact]
+    public void Select_filled_by_a_script_shows_loading_choices_and_errors_with_retry()
+    {
+        var definition = new ScriptParameterDefinition
+        {
+            Name = "Server",
+            Type = ParameterType.Select,
+            ChoicesFrom = "ListServers.ps1",
+        };
+        var refreshed = 0;
+        var cut = _context.Render<ParameterField>(p =>
+            p.Add(x => x.Definition, definition)
+                .Add(x => x.ChoicesLoading, true)
+                .Add(x => x.OnRefreshChoices, () => refreshed++)
+        );
+
+        Assert.True(cut.Find("select").HasAttribute("disabled"));
+        Assert.Equal("Loading…", cut.Find("option").TextContent);
+
+        cut.Render(p =>
+            p.Add(x => x.ChoicesLoading, false)
+                .Add(x => x.Choices, [new SelectOption { Value = "web01", Label = "Web 1" }])
+        );
+        Assert.False(cut.Find("select").HasAttribute("disabled"));
+        Assert.Equal(
+            [("", "Select…"), ("web01", "Web 1")],
+            cut.FindAll("option").Select(o => (o.GetAttribute("value"), o.TextContent)).ToList()
+        );
+
+        cut.Render(p => p.Add(x => x.ChoicesError, "Couldn't list the choices: offline"));
+        Assert.Contains("offline", cut.Find("[role=alert]").TextContent, StringComparison.Ordinal);
+        cut.Find("[role=alert] button").Click();
+        cut.Find("button[title='List the choices again']").Click();
+        Assert.Equal(2, refreshed);
+    }
+
+    [Fact]
     public void Input_type_follows_the_parameter_type()
     {
         Assert.Equal(

@@ -56,6 +56,12 @@
                 <Field Label="Output files per run (MB)" Help="Files a script leaves to download from the run page; files past this are removed.">
                     <input type="number" min="0" class="input" @bind="_runner.MaxOutputFilesMegabytes" aria-label="Maximum output files in MB" />
                 </Field>
+                <Field Label="Choice list timeout (seconds)" Help="Time limit for a script that lists a drop-down's choices.">
+                    <input type="number" min="1" class="input" @bind="_runner.ChoicesTimeoutSeconds" aria-label="Choice list timeout in seconds" />
+                </Field>
+                <Field Label="Reuse choice lists for (seconds)" Help="Each user's listed choices are reused this long; 0 lists them every time.">
+                    <input type="number" min="0" class="input" @bind="_runner.ChoicesCacheSeconds" aria-label="Choice list cache in seconds" />
+                </Field>
                 <Field Label="Console width" Help="Characters, for formatting PowerShell tables and lists.">
                     <input type="number" min="40" class="input" @bind="_runner.OutputWidth" aria-label="Output width" />
                 </Field>

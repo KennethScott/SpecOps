@@ -18,6 +18,9 @@ public interface IScriptCatalog
 
     string ResolveScriptPath(ScriptDefinition script);
 
+    /// <summary>Full path of a file named relative to <c>ScriptsRoot</c> (such as a parameter's ChoicesFrom).</summary>
+    string ResolvePath(string path);
+
     /// <summary>Configuration problems worth warning about (missing files, duplicate IDs, ...).</summary>
     IReadOnlyList<string> Validate();
 }
@@ -74,8 +77,11 @@ public sealed class ConfigurationScriptCatalog(IOptionsMonitor<SpecOpsOptions> o
     public string ResolveScriptPath(ScriptDefinition script)
     {
         ArgumentNullException.ThrowIfNull(script);
-        return System.IO.Path.GetFullPath(System.IO.Path.Combine(Current.ScriptsRoot, script.Path));
+        return ResolvePath(script.Path);
     }
+
+    public string ResolvePath(string path) =>
+        System.IO.Path.GetFullPath(System.IO.Path.Combine(Current.ScriptsRoot, path));
 
     /// <summary>
     /// Things worth a warning that don't make the configuration invalid (those are rejected by
@@ -93,6 +99,16 @@ public sealed class ConfigurationScriptCatalog(IOptionsMonitor<SpecOpsOptions> o
             if (!File.Exists(ResolveScriptPath(script)))
             {
                 problems.Add($"Script '{script.Id}': file not found at '{ResolveScriptPath(script)}'.");
+            }
+
+            foreach (var parameter in script.Parameters.Where(p => p.HasDynamicChoices))
+            {
+                if (!File.Exists(ResolvePath(parameter.ChoicesFrom!)))
+                {
+                    problems.Add(
+                        $"Script '{script.Id}' parameter '{parameter.Name}': choices script not found at '{ResolvePath(parameter.ChoicesFrom!)}'."
+                    );
+                }
             }
 
             if (!script.IsSupportedOnHost)

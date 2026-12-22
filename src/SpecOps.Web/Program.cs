@@ -30,6 +30,7 @@ builder.Services.AddSingleton(sp => new RunOutputs(
 ));
 builder.Services.AddSingleton<IScriptRunner, ScriptRunner>();
 builder.Services.AddSingleton<RunFiles>();
+builder.Services.AddSingleton<ChoiceLists>();
 builder.Services.AddSingleton<ScriptService>();
 builder.Services.AddSingleton<CatalogAdmin>();
 builder.Services.AddSingleton<ScriptFiles>();

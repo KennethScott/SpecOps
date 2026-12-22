@@ -19,6 +19,7 @@ any OpenID Connect provider for sign-in, and keeps its data in SQLite.
 
 - **Forms generated from parameters:** text, text area, number, range slider, date, time, date and time, email,
   password, drop-down, checkbox and stored credential, with required fields, min/max, regex patterns and suggestions.
+  A drop-down's choices can come from a script that runs when the form opens (servers, groups, mailboxes).
 - **Live output:** every PowerShell stream (output, errors, warnings, information, verbose, debug, progress) streams
   to the browser as it happens, and Python and Bash scripts get the same streams through a small helper. Refreshing the page or reconnecting loses nothing, and runs can be cancelled.
 - **Results:** objects a script outputs are also shown as sortable, filterable tables and can be exported to CSV or JSON.
@@ -128,6 +129,7 @@ list from that block in the editor. Python scripts read them as `params.Name`, a
 | `Min`, `Max`, `Step`                  | For `Number` and `Range`.                                                                                                     |
 | `Pattern`                             | A regex the whole value must match (text-like types).                                                                         |
 | `Options`                             | Choices for `Select` (`Value` and `Label`); for `Credential`, the stored credentials allowed.                                 |
+| `ChoicesFrom`                         | For `Select`, instead of `Options`: a script that lists the choices (see [Choices from a script](#choices-from-a-script)).    |
 | `Suggestions`                         | Values suggested as you type in free-text fields.                                                                             |
 | `Sensitive`                           | Never log or store the value (always on for `Password`).                                                                      |
 
@@ -135,6 +137,36 @@ Values are validated on the server and passed to the script with their proper ty
 `Date` and `DateTime` as `DateTime`, `Time` as `TimeSpan`, `Checkbox` as `bool` (it works with `[switch]`), and
 `Credential` as `PSCredential`. Python gets the equivalents: `int` or `float`, `datetime`, `time` (or `timedelta`),
 `bool`, and a credential with `.username` and `.password`. Bash gets text: see [Bash scripts](#bash-scripts).
+
+### Choices from a script
+
+A `Select` with `ChoicesFrom` gets its choices from a script (a path in the scripts folder, in any of the three
+languages) that runs when the form opens. Each line it outputs is a choice: the value, or the value, a tab and a
+label. Objects with a `Value` property (and optionally `Label`) work too, including Python `result()` rows.
+
+```json
+{ "Name": "Server", "Type": "Select", "Required": true, "ChoicesFrom": "ListServers.ps1" }
+```
+
+```powershell
+# ListServers.ps1
+Get-ADComputer -Filter 'OperatingSystem -like "*Server*"' | Sort-Object Name |
+    ForEach-Object { [pscustomobject]@{ Value = $_.Name; Label = "$($_.Name) ($($_.Description))" } }
+```
+
+```bash
+# list-slots.sh
+echo "blue"
+printf 'green\tGreen (live)\n'
+```
+
+The script gets the run context (`$SpecOps.User` and so on) but no parameters. PowerShell choices scripts use the
+script's runspace profile, so they have the same modules. The drop-down shows "Loading…" while the script runs; if
+the script fails or takes longer than 15 seconds, the field shows the error with **Retry**. Each user's list is reused
+for 60 seconds, and the button next to the field lists the choices again. Both times are under **Configure >
+Settings**. The server checks a submitted value against the list, so only a listed choice can be run with.
+Choices scripts aren't runs: they're not in run history, and they don't count against a user's run limits. See
+[samples/scripts/ListProcesses.ps1](samples/scripts/ListProcesses.ps1).
 
 ### Policies
 
@@ -167,20 +199,22 @@ Admins change these under **Configure > Settings**. They're part of the configur
 and in exports, and importing a file that has a `Runner` section replaces them. (Databases created before these moved
 into the app keep using `SpecOps:Runner` from `specops.json` until an admin saves the Settings page.)
 
-| Setting                   | Default      | Meaning                                               |
-| ------------------------- | ------------ | ----------------------------------------------------- |
-| `MaxConcurrentRuns`       | 10           | Scripts running at once; further runs queue.          |
-| `DefaultTimeout`          | 30 minutes   | Time limit for a run when the script doesn't set one. |
-| `MaxActiveRunsPerUser`    | 5            | Runs one user can have queued or running.             |
-| `MaxRunsPerMinutePerUser` | 20           | Runs one user can start per minute.                   |
-| `HistoryRetention`        | 90 days      | How long run history is kept.                         |
-| `MaxOutputRecords`        | 50,000       | Output lines kept per run.                            |
-| `MaxResultRows`           | 10,000       | Objects kept per run for the Results view and export. |
-| `MaxOutputFilesMegabytes` | 100          | Output files a run can keep, in total.                |
-| `OutputWidth`             | 160          | Console width used to format tables and lists.        |
-| `ExecutionPolicy`         | RemoteSigned | PowerShell execution policy (Windows).                |
-| `Python`                  | `python3`    | The Python interpreter (`python` on Windows).         |
-| `Bash`                    | `bash`       | The bash for `.sh` scripts (Git Bash on Windows).     |
+| Setting                   | Default      | Meaning                                                   |
+| ------------------------- | ------------ | --------------------------------------------------------- |
+| `MaxConcurrentRuns`       | 10           | Scripts running at once; further runs queue.              |
+| `DefaultTimeout`          | 30 minutes   | Time limit for a run when the script doesn't set one.     |
+| `MaxActiveRunsPerUser`    | 5            | Runs one user can have queued or running.                 |
+| `MaxRunsPerMinutePerUser` | 20           | Runs one user can start per minute.                       |
+| `HistoryRetention`        | 90 days      | How long run history is kept.                             |
+| `MaxOutputRecords`        | 50,000       | Output lines kept per run.                                |
+| `MaxResultRows`           | 10,000       | Objects kept per run for the Results view and export.     |
+| `MaxOutputFilesMegabytes` | 100          | Output files a run can keep, in total.                    |
+| `ChoicesTimeoutSeconds`   | 15           | Time limit for a script that lists a drop-down's choices. |
+| `ChoicesCacheSeconds`     | 60           | How long each user's listed choices are reused.           |
+| `OutputWidth`             | 160          | Console width used to format tables and lists.            |
+| `ExecutionPolicy`         | RemoteSigned | PowerShell execution policy (Windows).                    |
+| `Python`                  | `python3`    | The Python interpreter (`python` on Windows).             |
+| `Bash`                    | `bash`       | The bash for `.sh` scripts (Git Bash on Windows).         |
 
 ## Writing scripts
 

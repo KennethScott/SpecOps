@@ -14,6 +14,41 @@
 
     @switch (Definition.Type)
     {
+        case ParameterType.Select when Definition.HasDynamicChoices:
+            <div class="flex gap-2">
+                <select id="@InputId" class="input min-w-0 flex-1 @InvalidCss" value="@Value" @onchange="OnChange" required="@Definition.Required"
+                        disabled="@(Disabled || ChoicesLoading || Choices is null)" aria-busy="@(ChoicesLoading ? "true" : null)">
+                    @if (ChoicesLoading)
+                    {
+                        <option value="">Loading…</option>
+                    }
+                    else if (Choices is { Count: 0 })
+                    {
+                        <option value="">No choices available</option>
+                    }
+                    else
+                    {
+                        <option value="">Select…</option>
+                    }
+                    @foreach (var option in Choices ?? [])
+                    {
+                        <option value="@option.Value">@option.DisplayLabel</option>
+                    }
+                </select>
+                <button type="button" class="btn-secondary px-2.5" title="List the choices again" @onclick="OnRefreshChoices"
+                        disabled="@(Disabled || ChoicesLoading)">
+                    <Icon Name="refresh-cw" Class="@(ChoicesLoading ? "size-4 animate-spin" : "size-4")" /><span class="sr-only">Refresh choices</span>
+                </button>
+            </div>
+            @if (!string.IsNullOrEmpty(ChoicesError))
+            {
+                <p class="flex items-start gap-1.5 text-xs font-medium text-rose-600 dark:text-rose-400" role="alert">
+                    <Icon Name="alert" Class="mt-px size-3.5 shrink-0" />
+                    <span>@ChoicesError <button type="button" class="underline" @onclick="OnRefreshChoices" disabled="@Disabled">Retry</button></span>
+                </p>
+            }
+            break;
+
         case ParameterType.Select:
             <select id="@InputId" class="input @InvalidCss" value="@Value" @onchange="OnChange" required="@Definition.Required" disabled="@Disabled">
                 <option value="">Select…</option>
@@ -115,6 +150,19 @@
     /// <summary>Vault credential names by id, for Credential parameters.</summary>
     [Parameter]
     public IReadOnlyDictionary<string, string>? CredentialNames { get; set; }
+
+    /// <summary>For a Select with ChoicesFrom: the listed choices, or null until they're listed.</summary>
+    [Parameter]
+    public IReadOnlyList<SelectOption>? Choices { get; set; }
+
+    [Parameter]
+    public bool ChoicesLoading { get; set; }
+
+    [Parameter]
+    public string? ChoicesError { get; set; }
+
+    [Parameter]
+    public EventCallback OnRefreshChoices { get; set; }
 
     private string CredentialName(string id) => CredentialNames?.GetValueOrDefault(id) ?? id;
 

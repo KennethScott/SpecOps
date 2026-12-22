@@ -52,6 +52,16 @@ public sealed class ScriptParameterDefinition
     /// <summary>Choices for Select; for Credential, the ids of the vault credentials users may pick.</summary>
     public IList<SelectOption> Options { get; init; } = [];
 
+    /// <summary>
+    /// For Select: a script (path relative to <c>ScriptsRoot</c>) whose output lists the choices when the form opens,
+    /// instead of <see cref="Options"/>. Each output line is a choice (<c>value</c>, or <c>value&lt;TAB&gt;label</c>);
+    /// objects with a Value property (and optionally Label) work too.
+    /// </summary>
+    public string? ChoicesFrom { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasDynamicChoices => Type == ParameterType.Select && !string.IsNullOrWhiteSpace(ChoicesFrom);
+
     /// <summary>Suggested values for free-text inputs (shown as an autocomplete list).</summary>
     public IList<string> Suggestions { get; init; } = [];
 

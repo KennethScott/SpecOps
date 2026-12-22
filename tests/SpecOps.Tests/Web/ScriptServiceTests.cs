@@ -85,7 +85,34 @@ public sealed class ScriptServiceTests : IDisposable
                     ],
                 }
             );
+            o.Scripts.Add(
+                new ScriptDefinition
+                {
+                    Id = "server-script",
+                    Name = "Picks a server",
+                    CategoryId = "demo",
+                    Path = "x.ps1",
+                    Parameters =
+                    [
+                        new ScriptParameterDefinition
+                        {
+                            Name = "Server",
+                            Type = ParameterType.Select,
+                            ChoicesFrom = "servers.ps1",
+                        },
+                    ],
+                }
+            );
         });
+        // Counts its runs, and lists a server per user so lists kept for one user can't leak to another.
+        File.WriteAllText(
+            Path.Combine(_scripts.FullName, "servers.ps1"),
+            """
+            Add-Content -Path (Join-Path $PSScriptRoot 'runs.txt') -Value $SpecOps.User
+            'web01'
+            "own-$($SpecOps.User)`tYour server"
+            """
+        );
         _history = new RunHistory(
             _services.GetRequiredService<IServiceScopeFactory>(),
             options,
@@ -103,13 +130,15 @@ public sealed class ScriptServiceTests : IDisposable
             audit,
             TimeProvider.System
         );
+        var catalog = new ConfigurationScriptCatalog(options);
         _service = new ScriptService(
-            new ConfigurationScriptCatalog(options),
+            catalog,
             authorizer,
             _runner,
             audit,
             _history,
-            _vault
+            _vault,
+            choices: new ChoiceLists(catalog, _runner, options, TimeProvider.System)
         );
     }
 
@@ -321,5 +350,101 @@ public sealed class ScriptServiceTests : IDisposable
         Assert.Null(await _vault.DeleteAsync(admin, "svc", scripts));
         Assert.Empty(await _vault.ListAsync());
         Assert.Contains(AuditEvents(), e => e.Action == AuditActions.CredentialDeleted);
+    }
+
+    private int ChoiceRuns()
+    {
+        var log = Path.Combine(_scripts.FullName, "runs.txt");
+        return File.Exists(log) ? File.ReadAllLines(log).Length : 0;
+    }
+
+    [Fact]
+    public async Task Choices_from_a_script_are_kept_per_user_until_refreshed()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var first = await _service.ListChoicesAsync(
+            User("HelpDesk"),
+            "server-script",
+            "Server",
+            null,
+            cancellationToken: ct
+        );
+        var again = await _service.ListChoicesAsync(
+            User("HelpDesk"),
+            "server-script",
+            "Server",
+            null,
+            cancellationToken: ct
+        );
+
+        Assert.Null(first.Error);
+        Assert.Equal(["web01", "own-helpdesk@contoso.com"], first.Options.Select(o => o.Value));
+        Assert.Equal("Your server", first.Options[1].Label);
+        Assert.Equal(first.Options, again.Options);
+        Assert.Equal(1, ChoiceRuns());
+
+        await _service.ListChoicesAsync(User("HelpDesk"), "server-script", "Server", null, refresh: true, ct);
+        Assert.Equal(2, ChoiceRuns());
+
+        var someoneElse = new ClaimsPrincipal(
+            new ClaimsIdentity(
+                [
+                    new Claim(ClaimTypes.NameIdentifier, "user-2"),
+                    new Claim(ClaimTypes.Name, "other@contoso.com"),
+                    new Claim(ClaimTypes.Role, "HelpDesk"),
+                ],
+                "test"
+            )
+        );
+        var theirs = await _service.ListChoicesAsync(
+            someoneElse,
+            "server-script",
+            "Server",
+            null,
+            cancellationToken: ct
+        );
+        Assert.Contains(theirs.Options, o => o.Value == "own-other@contoso.com");
+        Assert.Equal(3, ChoiceRuns());
+        Assert.Empty(_runner.Runs);
+    }
+
+    [Fact]
+    public async Task Choices_are_only_listed_for_scripts_the_user_can_run()
+    {
+        var result = await _service.ListChoicesAsync(
+            User(),
+            "server-script",
+            "Server",
+            null,
+            cancellationToken: TestContext.Current.CancellationToken
+        );
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(0, ChoiceRuns());
+    }
+
+    [Fact]
+    public async Task A_run_only_accepts_a_choice_the_script_listed()
+    {
+        var user = User("HelpDesk");
+
+        var refused = await _service.StartScriptAsync(
+            user,
+            "server-script",
+            new Dictionary<string, string?> { ["Server"] = "own-someone-else" },
+            null
+        );
+        var accepted = await _service.StartScriptAsync(
+            user,
+            "server-script",
+            new Dictionary<string, string?> { ["Server"] = "web01" },
+            null
+        );
+
+        Assert.Null(refused.Run);
+        Assert.Equal("Choose one of the listed options.", refused.FieldErrors["Server"]);
+        Assert.NotNull(accepted.Run);
+        Assert.Equal("web01", accepted.Run.Parameters["Server"]);
+        Assert.Equal(1, ChoiceRuns());
     }
 }

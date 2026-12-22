@@ -209,10 +209,18 @@
                             @if (p.Type == ParameterType.Select)
                             {
                                 <div class="sm:col-span-2">
-                                    <Field Label="Options" Help="One per line: value, or value|label.">
-                                        <textarea class="input font-mono" rows="4" @bind="draft.OptionsText" aria-label="Options"></textarea>
+                                    <Field Label="Choices from script" Help="Optional. A script in the scripts folder that lists the choices when the form opens: one per output line (value, or value, a tab, then label).">
+                                        <input class="input font-mono" list="script-files" @bind="p.ChoicesFrom" @bind:event="oninput" placeholder="ListServers.ps1" aria-label="Choices from script" />
                                     </Field>
                                 </div>
+                                @if (string.IsNullOrWhiteSpace(p.ChoicesFrom))
+                                {
+                                    <div class="sm:col-span-2">
+                                        <Field Label="Options" Help="One per line: value, or value|label.">
+                                            <textarea class="input font-mono" rows="4" @bind="draft.OptionsText" aria-label="Options"></textarea>
+                                        </Field>
+                                    </div>
+                                }
                             }
                             else if (p.Type == ParameterType.Credential)
                             {
@@ -318,7 +326,11 @@
                 Name = d.Name.Trim(), Label = Blank(d.Label), Type = d.Type, Description = Blank(d.Description), Placeholder = Blank(d.Placeholder),
                 Required = d.Required, Default = Blank(d.Default), Min = d.Min, Max = d.Max, Step = d.Step, Pattern = Blank(d.Pattern), Sensitive = d.Sensitive,
             };
-            if (d.Type == ParameterType.Select)
+            if (d.Type == ParameterType.Select && !string.IsNullOrWhiteSpace(d.ChoicesFrom))
+            {
+                result.ChoicesFrom = d.ChoicesFrom.Trim();
+            }
+            else if (d.Type == ParameterType.Select)
             {
                 foreach (var line in Lines(OptionsText))
                 {

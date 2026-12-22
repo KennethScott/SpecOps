@@ -23,9 +23,15 @@ public static class ParameterValidator
 
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromSeconds(1);
 
+    /// <param name="definitions">The script's parameters.</param>
+    /// <param name="input">Form values by parameter name.</param>
+    /// <param name="choices">
+    /// The choices listed for Select parameters with ChoicesFrom, by parameter name; a value must be one of them.
+    /// </param>
     public static ParameterValidationResult Validate(
         IEnumerable<ScriptParameterDefinition> definitions,
-        IReadOnlyDictionary<string, string?> input
+        IReadOnlyDictionary<string, string?> input,
+        IReadOnlyDictionary<string, IReadOnlyList<SelectOption>>? choices = null
     )
     {
         ArgumentNullException.ThrowIfNull(definitions);
@@ -75,6 +81,24 @@ public static class ParameterValidator
             if (raw.Length > MaxLength)
             {
                 errors[def.Name] = $"Must be {MaxLength:N0} characters or fewer.";
+                continue;
+            }
+
+            if (def.HasDynamicChoices)
+            {
+                if (choices?.GetValueOrDefault(def.Name) is not { } listed)
+                {
+                    errors[def.Name] = "The choices couldn't be listed; try again.";
+                }
+                else if (!listed.Any(o => string.Equals(o.Value, raw, StringComparison.Ordinal)))
+                {
+                    errors[def.Name] = "Choose one of the listed options.";
+                }
+                else
+                {
+                    values[def.Name] = raw;
+                }
+
                 continue;
             }
 

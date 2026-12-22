@@ -284,6 +284,24 @@ public class BashScriptTests : IDisposable
             l.Contains("Bash interpreter", StringComparison.Ordinal)
         );
     }
+
+    [Fact]
+    public async Task Choices_are_echoed_lines_with_optional_tab_separated_labels()
+    {
+        var result = await _runner.ListChoicesAsync(
+            Script(
+                """
+                echo "web01"
+                printf 'web02\tWeb server 2 (%s)\n' "$SPECOPS_USER"
+                """
+            ),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Null(result.Error);
+        Assert.Equal(["web01", "web02"], result.Options.Select(o => o.Value));
+        Assert.Equal("Web server 2 (tester)", result.Options[1].Label);
+    }
 }
 
 /// <summary>Every <see cref="BashScriptTests"/> test again, through the script worker.</summary>

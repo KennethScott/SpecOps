@@ -27,7 +27,8 @@ public sealed class ScriptService(
     AuditLog audit,
     RunHistory history,
     CredentialVault vault,
-    RunFiles? files = null
+    RunFiles? files = null,
+    ChoiceLists? choices = null
 )
 {
     public const string TerminalScriptId = "terminal";
@@ -62,6 +63,46 @@ public sealed class ScriptService(
 
     public IReadOnlyList<RunspaceProfile> RunspaceProfiles => catalog.RunspaceProfiles;
 
+    /// <summary>
+    /// The choices for a Select parameter: listed by its ChoicesFrom script (cached briefly), else its Options.
+    /// <paramref name="refresh"/> runs the script again rather than using the cached list.
+    /// </summary>
+    public async Task<ChoiceListResult> ListChoicesAsync(
+        ClaimsPrincipal user,
+        string scriptId,
+        string parameterName,
+        string? clientIp,
+        bool refresh = false,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        if (
+            GetScript(user, scriptId) is not { } script
+            || script.Parameters.FirstOrDefault(p =>
+                string.Equals(p.Name, parameterName, StringComparison.OrdinalIgnoreCase)
+            )
+                is not { } parameter
+        )
+        {
+            return ChoiceListResult.Fail("Script not found, or you don't have access to it.");
+        }
+
+        if (!parameter.HasDynamicChoices)
+        {
+            return new ChoiceListResult([.. parameter.Options], null);
+        }
+
+        if (!script.IsSupportedOnHost)
+        {
+            return ChoiceListResult.Fail($"This script requires {script.Platforms} and can't run on this server.");
+        }
+
+        return choices is null
+            ? ChoiceListResult.Fail("Choices aren't available.")
+            : await choices.GetAsync(user, script, parameter, clientIp, refresh, cancellationToken);
+    }
+
     public async Task<StartRunResult> StartScriptAsync(
         ClaimsPrincipal user,
         string scriptId,
@@ -87,7 +128,41 @@ public sealed class ScriptService(
             return StartRunResult.Fail($"This script requires {script.Platforms} and can't run on this server.");
         }
 
-        var validation = ParameterValidator.Validate(script.Parameters, input);
+        // Drop-downs filled by a script: the value must be one it lists (usually from the cache, as the form just
+        // listed them), so a hand-crafted value can't get past the drop-down.
+        var listed = new Dictionary<string, IReadOnlyList<SelectOption>>(StringComparer.OrdinalIgnoreCase);
+        var choiceErrors = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (
+            var parameter in script.Parameters.Where(p =>
+                p.HasDynamicChoices && !string.IsNullOrWhiteSpace(input.GetValueOrDefault(p.Name))
+            )
+        )
+        {
+            var list = choices is null
+                ? ChoiceListResult.Fail("Choices aren't available.")
+                : await choices.GetAsync(user, script, parameter, clientIp);
+            if (list.Succeeded)
+            {
+                listed[parameter.Name] = list.Options;
+            }
+            else
+            {
+                choiceErrors[parameter.Name] = list.Error!;
+            }
+        }
+
+        var validation = ParameterValidator.Validate(script.Parameters, input, listed);
+        if (choiceErrors.Count > 0)
+        {
+            var errors = new Dictionary<string, string>(validation.Errors, StringComparer.OrdinalIgnoreCase);
+            foreach (var (name, error) in choiceErrors)
+            {
+                errors[name] = error;
+            }
+
+            return new StartRunResult(null, "Some parameters need attention.", errors);
+        }
+
         if (!validation.IsValid)
         {
             return new StartRunResult(null, "Some parameters need attention.", validation.Errors);

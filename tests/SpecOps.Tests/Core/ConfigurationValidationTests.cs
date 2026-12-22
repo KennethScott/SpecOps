@@ -117,6 +117,40 @@ public class ConfigurationValidationTests
     }
 
     [Fact]
+    public void Choices_from_a_script_replace_options_on_selects_only()
+    {
+        var options = Valid();
+        options
+            .Scripts[0]
+            .Parameters.Add(
+                new ScriptParameterDefinition
+                {
+                    Name = "Server",
+                    Type = ParameterType.Select,
+                    ChoicesFrom = "ListServers.ps1",
+                }
+            );
+        Assert.Empty(Errors(options));
+
+        options.Scripts[0].Parameters.Add(new ScriptParameterDefinition { Name = "Note", ChoicesFrom = "List.ps1" });
+        options
+            .Scripts[0]
+            .Parameters.Add(
+                new ScriptParameterDefinition
+                {
+                    Name = "Env",
+                    Type = ParameterType.Select,
+                    ChoicesFrom = "envs.txt",
+                }
+            );
+        var errors = Errors(options).ToList();
+
+        Assert.Equal(2, errors.Count);
+        Assert.Contains(errors, e => e.Contains("only applies to Select", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.Contains(".ps1, .py or .sh", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Rejects_impossible_runner_limits()
     {
         var options = Valid();

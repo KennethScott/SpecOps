@@ -25,6 +25,12 @@ public interface IScriptRunner
 
     ScriptRun? Find(Guid runId);
 
+    /// <summary>
+    /// Runs a script only to list a drop-down's choices (<see cref="RunnerOptions.ChoicesTimeoutSeconds"/> at most).
+    /// It isn't a run: nothing is kept, saved to run history, or counted against the user's run limits.
+    /// </summary>
+    Task<ChoiceListResult> ListChoicesAsync(ScriptRunRequest request, CancellationToken cancellationToken = default);
+
     /// <summary>Active runs and recently finished ones (kept in memory for <see cref="RunnerOptions.CompletedRunRetention"/>).</summary>
     IReadOnlyList<ScriptRun> Runs { get; }
 
@@ -129,6 +135,54 @@ public sealed partial class ScriptRunner : IScriptRunner, IDisposable
             }
         });
         return run;
+    }
+
+    public async Task<ChoiceListResult> ListChoicesAsync(
+        ScriptRunRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (_stopping)
+        {
+            return ChoiceListResult.Fail("SpecOps is shutting down; try again shortly.");
+        }
+
+        var options = RunnerOptions;
+        var timeout = TimeSpan.FromSeconds(options.ChoicesTimeoutSeconds);
+        var id = Guid.NewGuid();
+        var collector = new ChoiceCollector(cancellationToken);
+        var settings = new ExecutionSettings(
+            timeout,
+            options.ExecutionPolicy,
+            options.OutputWidth,
+            ChoiceCollector.MaxChoices,
+            options.PythonCommand,
+            options.BashCommand
+        );
+
+        // Tracked like a run's execution, so shutdown waits for it.
+        var execution = _executor.ExecuteAsync(id, request, settings, collector);
+        _executions[id] = execution;
+        try
+        {
+            await execution.ConfigureAwait(false);
+        }
+        finally
+        {
+            _executions.TryRemove(id, out _);
+        }
+
+        var status = collector.Completion.IsCompleted
+            ? await collector.Completion.ConfigureAwait(false)
+            : RunStatus.Failed;
+        var result = collector.ToResult(status, timeout);
+        if (result.Error is { } error)
+        {
+            LogChoicesFailed(request.ScriptId, request.ScriptPath, request.UserName, error);
+        }
+
+        return result;
     }
 
     private void EnforceUserLimits(ScriptRunRequest request)
@@ -320,6 +374,12 @@ public sealed partial class ScriptRunner : IScriptRunner, IDisposable
         Message = "Run {RunId}: '{ScriptId}' finished {Status} with {ErrorCount} errors"
     )]
     private partial void LogRunFinished(Guid runId, string scriptId, RunStatus status, int errorCount);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Choices for '{ScriptId}' from {ChoicesScript} (for {User}) failed: {Error}"
+    )]
+    private partial void LogChoicesFailed(string scriptId, string? choicesScript, string user, string error);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Shutdown: {Count} runs were still finishing when time ran out")]
     private partial void LogShutdownTimedOut(int count);
