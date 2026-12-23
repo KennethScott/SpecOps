@@ -1,8 +1,8 @@
 # Running SpecOps in Docker
 
 SpecOps ships as a Linux container image for amd64 and arm64, on Docker Hub as
-[`kman0/specops`](https://hub.docker.com/r/kman0/specops) and on GitHub as `ghcr.io/kennethscott/specops`. It runs
-on any Docker host; the typical setup is a Linux VM (VMware, Hyper-V, cloud) with Docker Compose.
+[`kman0/specops`](https://hub.docker.com/r/kman0/specops). It runs on any Docker host; the typical setup is a Linux
+VM (VMware, Hyper-V, cloud) with Docker Compose.
 
 | Tag            | What it is                                     |
 | -------------- | ---------------------------------------------- |
