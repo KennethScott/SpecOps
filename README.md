@@ -61,7 +61,7 @@ any OpenID Connect provider for sign-in, and keeps its data in SQLite.
       <br><sub>Editing a script's code in the browser</sub>
     </td>
     <td align="center" width="50%">
-      <a href="docs/images/terminal.png"><img src="docs/images/terminal.png" alt="Running Python in the Terminal"></a>
+      <a href="docs/images/terminal.png"><img src="docs/images/terminal.png" alt="Running Bash in the Terminal"></a>
       <br><sub>Ad-hoc PowerShell, Python or Bash in the Terminal</sub>
     </td>
   </tr>
