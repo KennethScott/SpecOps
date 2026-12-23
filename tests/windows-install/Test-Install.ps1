@@ -42,15 +42,38 @@ Export-Certificate -Cert $certificate -FilePath $file | Out-Null
 Import-Certificate $file -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
 Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`n127.0.0.1 specops.test"
 
+# A local account to sign in with.
+$account = "$env:COMPUTERNAME\specops-tester"
+$password = "Aa1!$([guid]::NewGuid().ToString('N').Substring(0, 16))"
+New-LocalUser specops-tester -Password (ConvertTo-SecureString $password -AsPlainText -Force) | Out-Null
+
 try {
     # --- Install ---
-    Invoke-Script Install-SpecOps.ps1 @('-HostName', 'specops.test', '-Port', '8443')
+    Invoke-Script Install-SpecOps.ps1 @('-HostName', 'specops.test', '-Port', '8443', '-WindowsAdmin', $account)
     Assert-Healthy
     $service = Get-CimInstance Win32_Service -Filter "Name = 'SpecOps'"
     Assert-That ($service.StartName -eq 'NT SERVICE\SpecOps') 'the service has its own low-privilege account'
     $readers = (Get-Acl $data).Access.IdentityReference.Value | Sort-Object -Unique
     Assert-That (($readers -join ',') -eq 'BUILTIN\Administrators,NT AUTHORITY\SYSTEM,NT SERVICE\SpecOps') `
         "only administrators and the service can open the data folder ($($readers -join ', '))"
+
+    # --- Sign in with Windows. There's no domain here, so that's NTLM: refused, until it's allowed. Windows only lets a
+    # computer sign in to itself by its own names, hence localhost. ---
+    $settings = Get-Content "$data\settings.json" -Raw | ConvertFrom-Json
+    $settings.AllowedHosts = 'specops.test;localhost'
+    $settings | ConvertTo-Json -Depth 10 | Set-Content "$data\settings.json"
+    Restart-Service SpecOps
+    Start-Sleep -Seconds 5
+    $login = 'https://localhost:8443/account/windows-login'
+    $refused = & curl.exe -sk --http1.1 --negotiate -u "${account}:$password" -o NUL -w '%{http_code} %{redirect_url}' $login
+    Assert-That ($refused -match '^302 .*error=ntlm') "NTLM is refused by default ($refused)"
+
+    $settings.Auth.Windows | Add-Member AllowNtlm $true
+    $settings | ConvertTo-Json -Depth 10 | Set-Content "$data\settings.json"
+    Restart-Service SpecOps
+    Start-Sleep -Seconds 5
+    dotnet run "$PSScriptRoot/SignInWithWindows.cs" -- https://localhost:8443 $account $password
+    Assert-That ($LASTEXITCODE -eq 0) 'the -WindowsAdmin account can sign in with Windows, as an administrator'
 
     # --- Run a script, as the installed service. Dev sign-in needs the Development environment. ---
     $environment = @('ASPNETCORE_ENVIRONMENT=Development', "SpecOps__ConfigFile=$data\specops.json")

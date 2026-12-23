@@ -18,7 +18,7 @@ public enum SignInOutcome
 public sealed record ExternalSignInResult(SignInOutcome Outcome, string? SignInId = null, string? Error = null);
 
 /// <summary>
-/// Turns an external login (Entra, Google, OIDC) into a SpecOps user: creates the user on first sign-in,
+/// Turns an external login (Entra, Google, OIDC, Windows) into a SpecOps user: creates the user on first sign-in,
 /// refreshes profile and group memberships every sign-in, applies bootstrap/auto-approval rules, and signs in only active users.
 /// </summary>
 public sealed partial class ExternalSignInService(
@@ -64,7 +64,10 @@ public sealed partial class ExternalSignInService(
         {
             user = new SpecOpsUser
             {
-                UserName = await UniqueUserNameAsync(identity.Email ?? identity.SignInId, info.LoginProvider),
+                UserName = await UniqueUserNameAsync(
+                    identity.Email ?? identity.AccountName ?? identity.SignInId,
+                    info.LoginProvider
+                ),
                 Email = identity.Email,
                 EmailConfirmed = identity.TrustedEmail is not null,
                 DisplayName = identity.DisplayName,

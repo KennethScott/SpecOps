@@ -69,6 +69,24 @@ public class AuthSettingsTests
     }
 
     [Fact]
+    public void Windows_sign_in_is_for_windows_and_keeps_its_name()
+    {
+        var settings = With(
+            "windows",
+            new ExternalProviderSettings
+            {
+                Type = ExternalProviderType.Google,
+                ClientId = "id",
+                ClientSecret = "s",
+            }
+        );
+        Assert.Single(settings.Validate());
+
+        settings = new AuthSettings { Windows = { Enabled = true } };
+        Assert.Equal(OperatingSystem.IsWindows() ? 0 : 1, settings.Validate().Count);
+    }
+
+    [Fact]
     public void Auto_approve_domains_must_be_bare_domains()
     {
         var settings = new AuthSettings { AutoApproveEmailDomains = ["@contoso.com"] };

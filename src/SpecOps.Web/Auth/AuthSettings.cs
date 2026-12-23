@@ -7,8 +7,9 @@ public sealed class AuthSettings
 
     /// <summary>
     /// People who get the built-in Admin role (and are approved) when they sign in: first admin and lockout recovery.
-    /// Each entry is either a sign-in ID ("Provider:subject", shown on the approval page; works with any provider)
-    /// or an email address (only matches a verified/trusted email, see <see cref="ExternalProviderSettings.TrustEmail"/>).
+    /// Each entry is a sign-in ID ("Provider:subject", shown on the approval page; works with any provider), an email
+    /// address (only matches a verified/trusted email, see <see cref="ExternalProviderSettings.TrustEmail"/>) or, with
+    /// Windows sign-in, an account (DOMAIN\name).
     /// </summary>
     public IList<string> BootstrapAdmins { get; init; } = [];
 
@@ -18,6 +19,8 @@ public sealed class AuthSettings
     /// <summary>"Sign in as dev user" button. Development environment only; startup fails if enabled elsewhere.</summary>
     public bool DevSignIn { get; set; }
 
+    public WindowsSignInSettings Windows { get; set; } = new();
+
     /// <summary>External sign-in providers keyed by scheme name (e.g. "Microsoft", "Google", "Keycloak"). Providers without a ClientId are ignored.</summary>
     public IDictionary<string, ExternalProviderSettings> Providers { get; init; } =
         new Dictionary<string, ExternalProviderSettings>(StringComparer.OrdinalIgnoreCase);
@@ -26,6 +29,16 @@ public sealed class AuthSettings
     public IReadOnlyList<string> Validate()
     {
         var errors = new List<string>();
+
+        if (Windows.Enabled && !OperatingSystem.IsWindows())
+        {
+            errors.Add("Auth:Windows: Windows sign-in only works when SpecOps runs on Windows.");
+        }
+
+        if (Providers.TryGetValue(WindowsSignIn.Scheme, out var reserved) && reserved.IsConfigured)
+        {
+            errors.Add("Auth:Providers:Windows: this name is taken by Windows sign-in; use another.");
+        }
 
         foreach (var (name, provider) in Providers.Where(p => p.Value.IsConfigured))
         {
@@ -84,6 +97,18 @@ public sealed class AuthSettings
 
         return errors;
     }
+}
+
+/// <summary>Sign-in with the Windows account people are already using, for servers in an Active Directory domain.</summary>
+public sealed class WindowsSignInSettings
+{
+    public bool Enabled { get; set; }
+
+    /// <summary>
+    /// Also accept NTLM, which Windows falls back to when Kerberos isn't set up. It can be relayed by an attacker inside
+    /// the network, so leave it off unless there's no domain.
+    /// </summary>
+    public bool AllowNtlm { get; set; }
 }
 
 public enum ExternalProviderType

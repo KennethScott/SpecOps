@@ -25,6 +25,13 @@
 }
 
 <div class="grid gap-2">
+    @if (Settings.Value.Windows.Enabled)
+    {
+        @* A plain page load: the browser has to answer the server's challenge itself. *@
+        <a href="account/windows-login@(QueryString.Create("returnUrl", ReturnUrl ?? "/"))" data-enhance-nav="false" class="btn-secondary w-full justify-center py-2.5">
+            Continue with Windows
+        </a>
+    }
     @foreach (var provider in _providers)
     {
         <form method="post" action="account/external-login">
@@ -48,7 +55,7 @@
         </form>
     }
 
-    @if (_providers.Count == 0 && !_devSignIn)
+    @if (_providers.Count == 0 && !_devSignIn && !Settings.Value.Windows.Enabled)
     {
         <div class="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
             No sign-in providers are configured. Add one under <code>Auth:Providers</code> in appsettings (Microsoft Entra ID, Google or any OpenID Connect provider).
@@ -73,6 +80,7 @@
     {
         null => null,
         "provider" => "The sign-in provider reported an error. Please try again.",
+        "ntlm" => "Windows couldn't confirm your account with Kerberos. Ask your administrator to check SpecOps's Windows sign-in setup.",
         "unknown-provider" => "That sign-in option isn't available.",
         _ => "Sign-in didn't complete. Please try again.",
     };

@@ -17,19 +17,14 @@ You need 64-bit Windows Server 2019 or later (or Windows 10/11), a DNS name for 
 
    ```powershell
    Set-ExecutionPolicy -Scope Process Bypass
-   .\Install-SpecOps.ps1 -HostName specops.corp.local
+   .\Install-SpecOps.ps1 -HostName specops.corp.local -WindowsAdmin CORP\yourname
    ```
 
-4. **Sign-in.** Register SpecOps with your sign-in provider and fill in `C:\ProgramData\SpecOps\settings.json`. For
-   Microsoft Entra ID, the redirect URI is `https://specops.corp.local/signin-microsoft`; the values are described in
-   [Signing in the first time](docker.md#signing-in-the-first-time). Then:
+   `-WindowsAdmin` lets people sign in with their Windows accounts, and makes you the first administrator. It needs a
+   domain; see [Windows sign-in](#windows-sign-in). To use Entra ID, Google or another provider instead, leave it out
+   and follow [Other sign-in providers](#other-sign-in-providers).
 
-   ```powershell
-   Restart-Service SpecOps
-   ```
-
-5. Open `https://specops.corp.local`, sign in and copy your **sign-in ID** from the "waiting for approval" page. Put
-   it in `Auth` > `BootstrapAdmins` in `settings.json`, restart the service and sign in again: you're an admin.
+4. Open `https://specops.corp.local` and choose **Continue with Windows**.
 
 For another port, add `-Port 8443`. For a wildcard certificate, add `-CertificateSubject corp.local`.
 
@@ -41,6 +36,51 @@ For another port, add `-Port 8443`. For a wildcard certificate, add `-Certificat
 
 `settings.json` takes any setting from [appsettings.json](../src/SpecOps.Web/appsettings.json). Python scripts need
 Python 3 on the server, and Bash scripts need Git for Windows.
+
+## Windows sign-in
+
+People choose **Continue with Windows** and are signed in as whoever they're logged on to Windows as. Someone new waits
+for an administrator's approval, unless a policy names one of their groups.
+
+**Groups.** In **Configure > Policies**, write AD groups as `CORP\Help Desk`. Members can then sign in and run that
+policy's scripts straight away. Groups are read when someone signs in, so changes count from their next sign-in.
+
+**What it needs:**
+
+- **The server's name in AD.** If people use a name other than the server's own, a domain administrator has to register
+  it, once: `setspn -S HTTP/specops.corp.local SERVERNAME`. If you change the account the service runs as, register the
+  name to that account instead (`setspn -S HTTP/specops.corp.local CORP\svc-specops$`), after removing the old one with
+  `setspn -D`.
+- **Browsers that trust the site.** Otherwise people are asked for their Windows user name and password. In Group
+  Policy, add `https://specops.corp.local` to the **Local intranet** zone (**Windows Components > Internet Explorer >
+  Internet Control Panel > Security Page > Site to Zone Assignment List**, value `1`); Edge and Chrome use that too.
+
+**"Windows couldn't confirm your account with Kerberos"** usually means the `setspn` step is missing, the address was an
+IP address, or the computer isn't in the domain. Windows then falls back to NTLM, which SpecOps refuses because an
+attacker inside the network can relay it to sign in as someone else. If you have no domain and accept that risk, set
+`"AllowNtlm": true`.
+
+To turn it on for an existing installation, set this in `C:\ProgramData\SpecOps\settings.json` and restart the service:
+
+```json
+"Auth": {
+  "BootstrapAdmins": ["CORP\\yourname"],
+  "Windows": { "Enabled": true }
+}
+```
+
+Signing in with Windows only says who someone is. Scripts still run as [the service's
+account](#the-account-scripts-run-as), or with a stored credential.
+
+## Other sign-in providers
+
+You can use these instead of Windows sign-in, or alongside it.
+
+1. Register SpecOps with your provider and fill in `C:\ProgramData\SpecOps\settings.json`. For Microsoft Entra ID, the
+   redirect URI is `https://specops.corp.local/signin-microsoft`; the values are described in [Signing in the first
+   time](docker.md#signing-in-the-first-time).
+2. Run `Restart-Service SpecOps`, sign in, and copy your **sign-in ID** from the "waiting for approval" page.
+3. Put it in `Auth` > `BootstrapAdmins` in `settings.json`, restart the service and sign in again: you're an admin.
 
 ## Update
 

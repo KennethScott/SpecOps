@@ -12,9 +12,13 @@ public sealed record ExternalIdentity(
     string? Email,
     string? TrustedEmail,
     string? DisplayName,
-    IReadOnlyList<string> Groups
+    IReadOnlyList<string> Groups,
+    string? AccountName = null
 )
 {
+    /// <summary>A Windows account (DOMAIN\name), only ever set by <see cref="WindowsSignIn"/>.</summary>
+    public const string AccountNameClaim = "specops:windows_account";
+
     /// <summary>Stable, provider-scoped identifier, e.g. "Microsoft:3f2a…". Safe to use in BootstrapAdmins for any provider.</summary>
     public string SignInId => FormatSignInId(Provider, ProviderKey);
 
@@ -43,7 +47,10 @@ public sealed record ExternalIdentity(
             email,
             email is not null && IsEmailTrusted(principal, settings) ? email : null,
             principal.FindFirstValue("name") ?? principal.FindFirstValue(ClaimTypes.Name) ?? email,
-            groups
+            groups,
+            string.Equals(provider, WindowsSignIn.Scheme, StringComparison.Ordinal)
+                ? principal.FindFirstValue(AccountNameClaim)
+                : null
         );
     }
 
@@ -70,6 +77,7 @@ public sealed record ExternalIdentity(
         return settings.BootstrapAdmins.Any(entry =>
             string.Equals(entry, SignInId, StringComparison.Ordinal)
             || (TrustedEmail is not null && string.Equals(entry, TrustedEmail, StringComparison.OrdinalIgnoreCase))
+            || (AccountName is not null && string.Equals(entry, AccountName, StringComparison.OrdinalIgnoreCase))
         );
     }
 

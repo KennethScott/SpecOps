@@ -9,8 +9,8 @@ SpecOps is a web app that hosts your **PowerShell 7**, **Python 3** and **Bash**
 them safely. Admins add a script, describe its parameters, and decide who can run it. Users pick the script, fill in a
 generated form, and watch the output live.
 
-It runs on Linux (Docker) and Windows. It's built with .NET 11, Blazor and Tailwind, uses Microsoft Entra ID, Google or
-any OpenID Connect provider for sign-in, and keeps its data in SQLite.
+It runs on Linux (Docker) and Windows. It's built with .NET 11, Blazor and Tailwind, uses Microsoft Entra ID, Google,
+any OpenID Connect provider or (on Windows servers) Windows accounts for sign-in, and keeps its data in SQLite.
 
 > This is v2, a rebuild of the original app, currently in **beta**: please
 > [report problems](https://github.com/KennethScott/SpecOps/issues). The v1 app (.NET 7, Windows and Active Directory only) is preserved at
@@ -122,13 +122,14 @@ Sign-in providers go under `Auth:Providers` in [appsettings.json](src/SpecOps.We
 a `ClientId` are ignored. Keep secrets in user-secrets or environment variables (for example
 `Auth__Providers__Microsoft__ClientSecret`), never in the file.
 
-| Setting                        | What it does                                                                           |
-| ------------------------------ | -------------------------------------------------------------------------------------- |
-| `Auth:BootstrapAdmins`         | People who get the Admin role when they sign in (first admin, lockout recovery).       |
-| `Auth:AutoApproveEmailDomains` | New users with a verified email in these domains skip the approval queue.              |
-| `AllowedTenantIds` (Entra)     | Only accept sign-ins from your tenant. Strongly recommended.                           |
-| `GroupsClaim`                  | The claim that carries group IDs, for policies that grant access by group.             |
-| `Auth:DevSignIn`               | Adds **Sign in as dev user**. Development only; set in `appsettings.Development.json`. |
+| Setting                        | What it does                                                                                         |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `Auth:BootstrapAdmins`         | People who get the Admin role when they sign in (first admin, lockout recovery).                     |
+| `Auth:AutoApproveEmailDomains` | New users with a verified email in these domains skip the approval queue.                            |
+| `AllowedTenantIds` (Entra)     | Only accept sign-ins from your tenant. Strongly recommended.                                         |
+| `GroupsClaim`                  | The claim that carries group IDs, for policies that grant access by group.                           |
+| `Auth:Windows`                 | **Continue with Windows**, on a server in an AD domain ([details](docs/windows.md#windows-sign-in)). |
+| `Auth:DevSignIn`               | Adds **Sign in as dev user**. Development only; set in `appsettings.Development.json`.               |
 
 Everyone else lands on a "waiting for approval" page. Admins approve people, assign roles and remove users on the
 **Users** page.

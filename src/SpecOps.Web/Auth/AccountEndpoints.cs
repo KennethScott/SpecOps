@@ -1,8 +1,10 @@
+using System.Security.Principal;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using SpecOps.Core.Configuration;
 using SpecOps.Data;
 using SpecOps.Web.Infrastructure;
 using SpecOps.Web.Services;
@@ -21,6 +23,7 @@ public static class AccountEndpoints
 
         account.MapPost("/external-login", ExternalLoginAsync);
         account.MapGet("/external-callback", ExternalCallbackAsync);
+        account.MapGet("/windows-login", WindowsLoginAsync);
         account.MapPost("/dev-login", DevLoginAsync);
         account.MapPost("/logout", LogoutAsync);
 
@@ -69,8 +72,48 @@ public static class AccountEndpoints
 
         var result = await externalSignIn.SignInExternalAsync(info, http.ClientIp());
         await http.SignOutAsync(IdentityConstants.ExternalScheme);
+        return Redirect(result, returnUrl);
+    }
 
-        return result.Outcome switch
+    /// <summary>
+    /// Signs in with the browser's Windows account. A GET, because the browser repeats the request while it proves who it is.
+    /// </summary>
+    internal static async Task<Results<ContentHttpResult, RedirectHttpResult, NotFound>> WindowsLoginAsync(
+        HttpContext http,
+        string? returnUrl,
+        IOptions<AuthSettings> settings,
+        IOptionsMonitor<SpecOpsOptions> options,
+        ExternalSignInService externalSignIn
+    )
+    {
+        if (!settings.Value.Windows.Enabled || !OperatingSystem.IsWindows())
+        {
+            return TypedResults.NotFound();
+        }
+
+        var windows = await http.AuthenticateAsync(WindowsSignIn.Scheme);
+        if (windows.Principal?.Identity is not WindowsIdentity { User: not null } identity || identity.IsAnonymous)
+        {
+            // The browser answers the challenge by itself; the page only shows if it can't, or someone cancels its prompt.
+            await http.ChallengeAsync(WindowsSignIn.Scheme);
+            return TypedResults.Content(
+                "<!DOCTYPE html><title>SpecOps</title><p>Windows sign-in didn't complete. <a href=\"login\">Back to sign in</a></p>",
+                "text/html",
+                statusCode: StatusCodes.Status401Unauthorized
+            );
+        }
+
+        if (WindowsSignIn.IsNtlm(windows.Principal) && !settings.Value.Windows.AllowNtlm)
+        {
+            return TypedResults.LocalRedirect("~/account/login?error=ntlm");
+        }
+
+        var info = WindowsSignIn.LoginInfo(identity, options.CurrentValue.Policies.SelectMany(p => p.Groups));
+        return Redirect(await externalSignIn.SignInExternalAsync(info, http.ClientIp()), returnUrl);
+    }
+
+    private static RedirectHttpResult Redirect(ExternalSignInResult result, string? returnUrl) =>
+        result.Outcome switch
         {
             SignInOutcome.SignedIn => TypedResults.LocalRedirect(SafeReturnUrl(returnUrl)),
             // The sign-in ID lets an admin add this person to Auth:BootstrapAdmins or find them on the Users page.
@@ -80,7 +123,6 @@ public static class AccountEndpoints
             SignInOutcome.Disabled => TypedResults.LocalRedirect("~/account/denied"),
             _ => TypedResults.LocalRedirect("~/account/login?error=failed"),
         };
-    }
 
     /// <summary>Development only: sign in as an admin without an identity provider.</summary>
     internal static async Task<Results<RedirectHttpResult, NotFound>> DevLoginAsync(

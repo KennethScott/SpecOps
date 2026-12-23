@@ -9,13 +9,16 @@
     app and starts it again. Settings are never changed. Run it again after renewing the certificate, too.
 .PARAMETER HostName
     The name people will use, for example specops.corp.local. Needed the first time only.
+.PARAMETER WindowsAdmin
+    Turns on "Continue with Windows" and makes this account (CORP\name) the first administrator. Used the first time
+    only. Without it, add a sign-in provider to settings.json afterwards.
 .PARAMETER CertificateSubject
     Part of the certificate's subject, if it isn't the host name (for example corp.local for a *.corp.local
     certificate). The certificate must be in the computer's Personal store.
 .PARAMETER Port
     The HTTPS port. Used the first time only; after that it's in settings.json.
 .EXAMPLE
-    .\Install-SpecOps.ps1 -HostName specops.corp.local
+    .\Install-SpecOps.ps1 -HostName specops.corp.local -WindowsAdmin CORP\kim
 #>
 #Requires -Version 5.1
 #Requires -RunAsAdministrator
@@ -23,6 +26,8 @@
 param(
     [ValidatePattern('^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$')]
     [string]$HostName,
+
+    [string]$WindowsAdmin,
 
     [string]$CertificateSubject = $HostName,
 
@@ -117,6 +122,17 @@ if ($newSettings) {
     if (-not $HostName) {
         throw 'Give the name people will use: .\Install-SpecOps.ps1 -HostName specops.corp.local'
     }
+
+    if ($WindowsAdmin) {
+        try {
+            # There and back, for the CORP\name form whichever way it was written.
+            $sid = ([Security.Principal.NTAccount]$WindowsAdmin).Translate([Security.Principal.SecurityIdentifier])
+            $WindowsAdmin = $sid.Translate([Security.Principal.NTAccount]).Value
+        }
+        catch {
+            throw "There's no Windows account called '$WindowsAdmin'."
+        }
+    }
 }
 else {
     if ($PSBoundParameters.Count -gt 0) {
@@ -202,7 +218,8 @@ if ($newSettings) {
     }
   },
   "Auth": {
-    "BootstrapAdmins": [],
+    "BootstrapAdmins": [$(if ($WindowsAdmin) { ConvertTo-Json $WindowsAdmin })],
+    "Windows": { "Enabled": $(if ($WindowsAdmin) { 'true' } else { 'false' }) },
     "Providers": {
       "Microsoft": {
         "Authority": "https://login.microsoftonline.com/<tenant-id>/v2.0",
@@ -243,7 +260,18 @@ while (-not (Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction Si
 if ($newSettings) {
     $address = "https://$HostName$(if ($Port -ne 443) { ":$Port" })"
     Write-Host "SpecOps is running at $address" -ForegroundColor Green
-    Write-Host "Next: add your sign-in provider to $settingsFile, then run: Restart-Service $name"
+    if (-not $WindowsAdmin) {
+        Write-Host "Next: add your sign-in provider to $settingsFile, then run: Restart-Service $name"
+    }
+    elseif (-not (Get-CimInstance Win32_ComputerSystem).PartOfDomain) {
+        Write-Warning "This computer isn't in a domain, so Windows sign-in won't work yet. See docs/windows.md."
+    }
+    else {
+        Write-Host "Sign in with Windows as $WindowsAdmin."
+        if ($HostName -notin $env:COMPUTERNAME, [Net.Dns]::GetHostEntry('').HostName) {
+            Write-Host "First, a domain administrator has to run: setspn -S HTTP/$HostName $env:COMPUTERNAME"
+        }
+    }
 }
 else {
     Write-Host 'SpecOps is running.' -ForegroundColor Green

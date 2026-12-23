@@ -56,6 +56,16 @@ public class ExternalIdentityTests
     }
 
     [Fact]
+    public void A_windows_account_only_counts_from_windows_sign_in()
+    {
+        var settings = new AuthSettings { BootstrapAdmins = [@"CORP\kim"] };
+        var claims = Principal((ExternalIdentity.AccountNameClaim, @"corp\Kim"));
+
+        Assert.True(ExternalIdentity.Create("Windows", "S-1-5-21-1", claims, null).IsBootstrapAdmin(settings));
+        Assert.False(ExternalIdentity.Create("Keycloak", "S-1-5-21-1", claims, Entra).IsBootstrapAdmin(settings));
+    }
+
+    [Fact]
     public void Bootstrap_by_sign_in_id_works_for_any_provider()
     {
         var settings = new AuthSettings { BootstrapAdmins = ["Microsoft:subject-123"] };

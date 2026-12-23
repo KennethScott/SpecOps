@@ -58,6 +58,10 @@ public static class AuthenticationSetup
             options.DefaultSignInScheme = IdentityConstants.ExternalScheme;
         });
         auth.AddIdentityCookies();
+        if (settings.Windows.Enabled)
+        {
+            auth.AddWindowsSignIn();
+        }
 
         foreach (var (name, provider) in settings.Providers.Where(p => p.Value.IsConfigured))
         {
