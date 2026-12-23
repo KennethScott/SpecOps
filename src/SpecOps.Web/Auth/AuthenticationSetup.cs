@@ -15,6 +15,9 @@ public static class AuthenticationSetup
 {
     public const string AdminPolicy = "SpecOpsAdmin";
 
+    /// <summary>The API: signed in with an API key, and nothing else.</summary>
+    public const string ApiPolicy = "SpecOpsApi";
+
     public const string DisplayNameClaim = "specops:display_name";
 
     private static readonly string[] DefaultScopes = ["openid", "profile", "email"];
@@ -58,6 +61,12 @@ public static class AuthenticationSetup
             options.DefaultSignInScheme = IdentityConstants.ExternalScheme;
         });
         auth.AddIdentityCookies();
+        // No display name, so the sign-in page doesn't offer it.
+        auth.AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(
+            ApiKeyAuthenticationHandler.SchemeName,
+            displayName: null,
+            configureOptions: null
+        );
         if (settings.Windows.Enabled)
         {
             auth.AddWindowsSignIn();
@@ -149,7 +158,10 @@ public static class AuthenticationSetup
         builder
             .Services.AddAuthorizationBuilder()
             .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
-            .AddPolicy(AdminPolicy, p => p.RequireAuthenticatedUser().AddRequirements(new AdminRequirement()));
+            .AddPolicy(AdminPolicy, p => p.RequireAuthenticatedUser().AddRequirements(new AdminRequirement()))
+            .AddPolicy(ApiPolicy, p =>
+                p.AddAuthenticationSchemes(ApiKeyAuthenticationHandler.SchemeName).RequireAuthenticatedUser()
+            );
 
         builder.Services.AddCascadingAuthenticationState();
         builder.Services.AddScoped<AuthenticationStateProvider, RevalidatingIdentityAuthenticationStateProvider>();

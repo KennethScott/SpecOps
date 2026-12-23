@@ -93,6 +93,7 @@ public sealed class WebAppTests(SpecOpsWebFactory factory) : IClassFixture<SpecO
     [InlineData("/admin/logs/specops-20260101.log")]
     [InlineData("/admin/config")]
     [InlineData("/admin/config/credentials")]
+    [InlineData("/admin/config/api-keys")]
     [InlineData("/runs/7f0c2a1e-0000-4000-8000-000000000001/files/report.csv")]
     [InlineData("/runs/7f0c2a1e-0000-4000-8000-000000000001/files.zip")]
     public async Task Pages_require_sign_in(string path)

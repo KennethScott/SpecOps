@@ -38,6 +38,12 @@ public sealed record ScriptRunRequest
 
     public string? ClientIp { get; init; }
 
+    /// <summary>For API runs: who the calling system says it's for. Not checked, so it never decides access.</summary>
+    public string? RequestedBy { get; init; }
+
+    /// <summary>For API runs: the calling system's own reference, such as a ticket number.</summary>
+    public string? Reference { get; init; }
+
     public static ScriptRunRequest ForScript(
         ScriptDefinition script,
         string scriptPath,

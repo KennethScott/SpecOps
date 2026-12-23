@@ -17,7 +17,7 @@ public static class RunFileEndpoints
         return endpoints;
     }
 
-    private static async Task<IResult> DownloadAsync(
+    internal static async Task<IResult> DownloadAsync(
         Guid runId,
         string path,
         ScriptService scripts,

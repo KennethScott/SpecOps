@@ -27,6 +27,7 @@ any OpenID Connect provider or (on Windows servers) Windows accounts for sign-in
 - **Results:** objects a script outputs are also shown as sortable, filterable tables and can be exported to CSV or JSON.
 - **Schedules:** run a script every night, every Monday or on any cron schedule, and get a Teams, Slack or email alert
   when it fails.
+- **API:** let another system, such as a ticketing system, start the scripts you choose and read the results.
 - **Output files:** files a script writes to its run's output folder (a CSV report, a log bundle) can be downloaded
   from the run page, one at a time or all together as a zip.
 - **Run history:** every run (who, when, parameters, status, output and results) is kept in the database, 90 days
@@ -304,6 +305,11 @@ Either one is enough. `WebhookUrl` can be a Slack or Teams incoming webhook, or 
 For a mail server that needs signing in, add `Port`, `UseTls`, `UserName` and `Password`. Alerts include the first few
 error messages, so make sure scripts don't put secrets in them.
 
+### API keys
+
+Another system can start scripts with a key from **Configure > API keys**. Each key only runs the scripts chosen for it.
+[docs/api.md](docs/api.md) has the calls and a PowerShell example.
+
 ### Runner settings
 
 Admins change these under **Configure > Settings**. They're part of the configuration, so they're in version history
@@ -469,8 +475,8 @@ SpecOps account can.
 - **Logs:** daily log files are written to `data/logs` and kept for 30 days (`SpecOps:LogRetentionDays`). Admins can
   view and download them on the **Logs** page.
 - **Audit:** the **Audit** page records sign-ins, approvals and role changes, script and Terminal runs,
-  cancellations, run deletions, output file downloads, configuration and script file changes, credential changes and
-  log downloads.
+  cancellations, run deletions, output file downloads, configuration and script file changes, credential and API key
+  changes and log downloads.
 
 ## How scripts run
 

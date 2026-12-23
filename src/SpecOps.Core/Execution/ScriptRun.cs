@@ -46,6 +46,10 @@ public sealed record RunSnapshot
 
     public string? ClientIp { get; init; }
 
+    public string? RequestedBy { get; init; }
+
+    public string? Reference { get; init; }
+
     public IReadOnlyDictionary<string, string> Parameters { get; init; } =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -125,6 +129,8 @@ public sealed class ScriptRun : IRunReporter
         UserName = request.UserName;
         UserId = request.UserId;
         ClientIp = request.ClientIp;
+        RequestedBy = request.RequestedBy;
+        Reference = request.Reference;
         Parameters = request.DisplayParameters();
         Code = request.Code;
         _maxRecords = maxRecords;
@@ -140,6 +146,8 @@ public sealed class ScriptRun : IRunReporter
         UserName = snapshot.UserName;
         UserId = snapshot.UserId;
         ClientIp = snapshot.ClientIp;
+        RequestedBy = snapshot.RequestedBy;
+        Reference = snapshot.Reference;
         Parameters = snapshot.Parameters;
         Code = snapshot.Code;
         QueuedAt = snapshot.QueuedAt;
@@ -177,6 +185,8 @@ public sealed class ScriptRun : IRunReporter
                 UserName = UserName,
                 UserId = UserId,
                 ClientIp = ClientIp,
+                RequestedBy = RequestedBy,
+                Reference = Reference,
                 Parameters = Parameters,
                 Code = Code,
                 QueuedAt = QueuedAt,
@@ -203,6 +213,12 @@ public sealed class ScriptRun : IRunReporter
     public string? UserId { get; }
 
     public string? ClientIp { get; }
+
+    /// <summary>For API runs: who the calling system says it's for. Not checked, so it never decides access.</summary>
+    public string? RequestedBy { get; }
+
+    /// <summary>For API runs: the calling system's own reference, such as a ticket number.</summary>
+    public string? Reference { get; }
 
     /// <summary>Parameter values as text, with sensitive values masked. Safe to display and log.</summary>
     public IReadOnlyDictionary<string, string> Parameters { get; }

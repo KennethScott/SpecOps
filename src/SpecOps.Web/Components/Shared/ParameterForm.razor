@@ -98,12 +98,7 @@
         _values = new(StringComparer.OrdinalIgnoreCase);
         foreach (var p in Script.Parameters)
         {
-            _values[p.Name] = p.HasDynamicChoices ? Listed(p, p.Default) : p.Default ?? p.Type switch
-            {
-                ParameterType.Range => (p.Min ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ParameterType.Credential when p.Options.Count == 1 => p.Options[0].Value,
-                _ => null,
-            };
+            _values[p.Name] = p.HasDynamicChoices ? Listed(p, p.Default) : p.InitialValue;
         }
     }
 

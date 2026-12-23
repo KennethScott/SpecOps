@@ -18,6 +18,8 @@ public sealed class SpecOpsDbContext(DbContextOptions<SpecOpsDbContext> options)
 
     public DbSet<ScheduleState> ScheduleStates => Set<ScheduleState>();
 
+    public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -47,6 +49,8 @@ public sealed class SpecOpsDbContext(DbContextOptions<SpecOpsDbContext> options)
             run.Property(r => r.UserId).HasMaxLength(450);
             run.Property(r => r.UserName).HasMaxLength(256);
             run.Property(r => r.ClientIp).HasMaxLength(64);
+            run.Property(r => r.RequestedBy).HasMaxLength(100);
+            run.Property(r => r.Reference).HasMaxLength(100);
             run.Property(r => r.Status).HasMaxLength(32);
             run.HasIndex(r => r.QueuedAtUtc);
             run.HasIndex(r => new { r.UserId, r.QueuedAtUtc });
@@ -75,6 +79,15 @@ public sealed class SpecOpsDbContext(DbContextOptions<SpecOpsDbContext> options)
             state.Property(s => s.ScheduleId).HasMaxLength(128);
             state.Property(s => s.LastStatus).HasMaxLength(32);
             state.Property(s => s.LastProblem).HasMaxLength(1024);
+        });
+
+        builder.Entity<ApiKey>(key =>
+        {
+            key.Property(k => k.Name).HasMaxLength(100);
+            key.Property(k => k.Hash).HasMaxLength(64);
+            key.Property(k => k.Hint).HasMaxLength(16);
+            key.Property(k => k.CreatedBy).HasMaxLength(256);
+            key.HasIndex(k => k.Hash).IsUnique();
         });
 
         builder.Entity<VaultCredential>(credential =>

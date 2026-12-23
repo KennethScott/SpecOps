@@ -47,6 +47,24 @@ public class SpecOpsAuthorizerTests
     }
 
     [Fact]
+    public void Api_key_gets_only_its_scripts_whatever_else_it_claims()
+    {
+        var user = User(roles: [SpecOpsAuthorizer.AdminRole, "SuperUser"]);
+        user.AddIdentity(
+            new ClaimsIdentity([
+                new Claim(SpecOpsAuthorizer.ApiKeyClaimType, "1"),
+                new Claim(SpecOpsAuthorizer.ApiScriptClaimType, "restart-service"),
+            ])
+        );
+
+        var access = Authorizer.GetAccess(user);
+
+        Assert.False(access.IsAdmin);
+        Assert.True(access.CanRun(new ScriptDefinition { Id = "Restart-Service", CategoryId = "Admin" }));
+        Assert.False(access.CanRun(new ScriptDefinition { Id = "other", CategoryId = "Admin" }));
+    }
+
+    [Fact]
     public void Anonymous_user_has_no_access()
     {
         var access = Authorizer.GetAccess(new ClaimsPrincipal(new ClaimsIdentity()));

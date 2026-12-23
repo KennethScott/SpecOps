@@ -36,14 +36,17 @@ public sealed record UserAccess(
 {
     public static UserAccess None { get; } = new(false, false, FrozenSet<string>.Empty, []);
 
-    public bool HasAnyAccess => IsAdmin || AllCategories || Categories.Count > 0;
+    /// <summary>For an API key: the only scripts it can run, whatever their category. Null for people.</summary>
+    public IReadOnlySet<string>? OnlyScripts { get; init; }
+
+    public bool HasAnyAccess => IsAdmin || AllCategories || Categories.Count > 0 || OnlyScripts?.Count > 0;
 
     public bool CanAccessCategory(string categoryId) => AllCategories || Categories.Contains(categoryId);
 
     public bool CanRun(ScriptDefinition script)
     {
         ArgumentNullException.ThrowIfNull(script);
-        return CanAccessCategory(script.CategoryId);
+        return OnlyScripts?.Contains(script.Id) ?? CanAccessCategory(script.CategoryId);
     }
 }
 
@@ -59,6 +62,12 @@ public sealed class SpecOpsAuthorizer(IOptionsMonitor<SpecOpsOptions> options) :
 {
     /// <summary>Claim type used for external group memberships stored on the user.</summary>
     public const string GroupClaimType = "specops:group";
+
+    /// <summary>Claim type that marks an API key (its id). A key gets nothing from policies or roles.</summary>
+    public const string ApiKeyClaimType = "specops:api-key";
+
+    /// <summary>Claim type for each script id an API key can run.</summary>
+    public const string ApiScriptClaimType = "specops:api-script";
 
     public const string AllCategoriesWildcard = "*";
 
@@ -78,6 +87,16 @@ public sealed class SpecOpsAuthorizer(IOptionsMonitor<SpecOpsOptions> options) :
         if (user.Identity?.IsAuthenticated != true)
         {
             return UserAccess.None;
+        }
+
+        if (user.HasClaim(c => string.Equals(c.Type, ApiKeyClaimType, StringComparison.Ordinal)))
+        {
+            return UserAccess.None with
+            {
+                OnlyScripts = user.FindAll(ApiScriptClaimType)
+                    .Select(c => c.Value)
+                    .ToFrozenSet(StringComparer.OrdinalIgnoreCase),
+            };
         }
 
         if (user.IsInRole(AdminRole))

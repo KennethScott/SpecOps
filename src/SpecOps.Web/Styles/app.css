@@ -9,6 +9,7 @@
   --color-brand-500: oklch(0.696 0.17 162.48);
   --color-brand-600: oklch(0.596 0.145 163.225);
   --color-brand-700: oklch(0.508 0.118 165.612);
+  --color-brand-950: oklch(0.262 0.051 172.552);
 
   /* Console palette (Obsidian terminal theme, carried over from v1) */
   --color-console-bg: #22292c;

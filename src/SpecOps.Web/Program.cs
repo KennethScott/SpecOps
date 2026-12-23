@@ -48,6 +48,7 @@ builder.Services.AddSingleton<ScriptFiles>();
 builder.Services.AddSingleton<LogFiles>();
 builder.Services.AddSingleton<UserAdmin>();
 builder.Services.AddSingleton<CredentialVault>();
+builder.Services.AddSingleton<ApiKeys>();
 builder.Services.Configure<AlertSettings>(builder.Configuration.GetSection(AlertSettings.SectionName));
 
 // No request logging: a webhook's address is a secret.
@@ -99,6 +100,7 @@ app.MapHealthChecks("/healthz").AllowAnonymous();
 app.MapAccountEndpoints();
 app.MapLogEndpoints();
 app.MapRunFileEndpoints();
+app.MapApiEndpoints();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 
 await app.InitializeSpecOpsAsync();

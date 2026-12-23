@@ -81,6 +81,17 @@ public sealed class ScriptParameterDefinition
     [System.Text.Json.Serialization.JsonIgnore]
     public bool HasDynamicChoices => Type == ParameterType.Select && !string.IsNullOrWhiteSpace(ChoicesFrom);
 
+    /// <summary>What the form starts with: the default, or for some types the obvious value.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? InitialValue =>
+        Default
+        ?? Type switch
+        {
+            ParameterType.Range => (Min ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ParameterType.Credential when Options.Count == 1 => Options[0].Value,
+            _ => null,
+        };
+
     /// <summary>Suggested values for free-text inputs (shown as an autocomplete list).</summary>
     public IList<string> Suggestions { get; init; } = [];
 

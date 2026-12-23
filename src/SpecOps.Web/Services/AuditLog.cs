@@ -34,6 +34,10 @@ public static class AuditActions
     public const string CredentialCreated = "credential.created";
     public const string CredentialUpdated = "credential.updated";
     public const string CredentialDeleted = "credential.deleted";
+    public const string ApiKeyCreated = "api-key.created";
+    public const string ApiKeyUpdated = "api-key.updated";
+    public const string ApiKeyReplaced = "api-key.replaced";
+    public const string ApiKeyDeleted = "api-key.deleted";
 }
 
 /// <summary>

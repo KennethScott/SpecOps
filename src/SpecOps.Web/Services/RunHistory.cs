@@ -17,7 +17,9 @@ public sealed record RunSummary(
     string UserName,
     DateTimeOffset QueuedAt,
     TimeSpan? Duration,
-    RunStatus Status
+    RunStatus Status,
+    string? RequestedBy = null,
+    string? Reference = null
 )
 {
     public bool IsFinished => Status is not (RunStatus.Queued or RunStatus.Running);
@@ -25,7 +27,17 @@ public sealed record RunSummary(
     public static RunSummary From(ScriptRun run)
     {
         ArgumentNullException.ThrowIfNull(run);
-        return new(run.Id, run.ScriptId, run.ScriptName, run.UserName, run.QueuedAt, run.Duration, run.Status);
+        return new(
+            run.Id,
+            run.ScriptId,
+            run.ScriptName,
+            run.UserName,
+            run.QueuedAt,
+            run.Duration,
+            run.Status,
+            run.RequestedBy,
+            run.Reference
+        );
     }
 }
 
@@ -91,6 +103,8 @@ public sealed partial class RunHistory(
                 r.StartedAtUtc,
                 r.EndedAtUtc,
                 r.Status,
+                r.RequestedBy,
+                r.Reference,
             })
             .ToListAsync();
 
@@ -104,7 +118,9 @@ public sealed partial class RunHistory(
                 r.UserName,
                 Utc(r.QueuedAtUtc),
                 r.StartedAtUtc is { } started ? (r.EndedAtUtc is { } ended ? Utc(ended) : now) - Utc(started) : null,
-                ParseStatus(r.Status)
+                ParseStatus(r.Status),
+                r.RequestedBy,
+                r.Reference
             )),
         ];
     }
@@ -214,6 +230,8 @@ public sealed partial class RunHistory(
         record.UserId = run.UserId;
         record.UserName = Truncate(run.UserName, 256);
         record.ClientIp = run.ClientIp is null ? null : Truncate(run.ClientIp, 64);
+        record.RequestedBy = run.RequestedBy;
+        record.Reference = run.Reference;
         record.ParametersJson = JsonSerializer.Serialize(run.Parameters, Json);
         record.Code = run.Code;
         record.QueuedAtUtc = run.QueuedAt.UtcDateTime;
@@ -240,6 +258,8 @@ public sealed partial class RunHistory(
             UserName = record.UserName,
             UserId = record.UserId,
             ClientIp = record.ClientIp,
+            RequestedBy = record.RequestedBy,
+            Reference = record.Reference,
             Parameters = new Dictionary<string, string>(
                 JsonSerializer.Deserialize<Dictionary<string, string>>(record.ParametersJson, Json)
                     ?? new Dictionary<string, string>(StringComparer.Ordinal),

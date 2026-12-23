@@ -20,7 +20,7 @@
         </a>
         <h1 class="text-2xl font-semibold tracking-tight">@_run.ScriptName</h1>
         <p class="text-sm text-slate-500 dark:text-slate-400">
-            Started by @_run.UserName · @_run.QueuedAt.ToLocalTime().ToString("f") · <span class="font-mono">@_run.Id</span>
+            Started by @_run.UserName@(_run.RequestedBy is null ? "" : $", for {_run.RequestedBy}")@(_run.Reference is null ? "" : $" ({_run.Reference})") · @_run.QueuedAt.ToLocalTime().ToString("f") · <span class="font-mono">@_run.Id</span>
         </p>
     </div>
     <div class="flex gap-2">

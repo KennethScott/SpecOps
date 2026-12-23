@@ -1,0 +1,236 @@
+@page "/admin/config/api-keys"
+@attribute [Authorize(Policy = AuthenticationSetup.AdminPolicy)]
+@inject ApiKeys Keys
+@inject IScriptCatalog Catalog
+@inject IJSRuntime JS
+
+<PageTitle>API keys · Configure · SpecOps</PageTitle>
+
+<ConfigPage Title="Configure" Errors="_errors" Message="@_message"
+            Description="Let other systems, such as a ticketing system, start scripts and read the results. Each key only runs the scripts you choose for it.">
+    <Actions>
+        <button type="button" class="btn-secondary" @onclick="Add" disabled="@(_drafts.Exists(d => d.IsNew) || !RendererInfo.IsInteractive)"><Icon Name="plus" /> Add API key</button>
+    </Actions>
+    <ChildContent>
+        @if (_newKey is not null)
+        {
+            <div class="mb-4 grid gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200" role="alert">
+                <p class="font-medium">Copy the key for '@_newKeyName' now. It won't be shown again.</p>
+                <div class="flex flex-wrap items-center gap-2">
+                    <code class="rounded bg-white px-2 py-1 font-mono break-all dark:bg-slate-900" aria-label="New API key">@_newKey</code>
+                    <button type="button" class="btn-secondary py-1" @onclick="CopyAsync"><Icon Name="@(_copied == true ? "check" : "copy")" /> @(_copied == true ? "Copied" : "Copy")</button>
+                    <button type="button" class="btn-ghost py-1" @onclick="() => _newKey = null">Done</button>
+                </div>
+                @if (_copied == false)
+                {
+                    <p>The browser didn't allow copying; select the key and copy it yourself.</p>
+                }
+            </div>
+        }
+
+        @if (_drafts.Count == 0)
+        {
+            <EmptyState Title="No API keys" Icon="lock">The API is off until you add a key.</EmptyState>
+        }
+
+        <div class="grid gap-4">
+            @foreach (var draft in _drafts)
+            {
+                <form @key="draft" class="card grid gap-4 p-5 lg:grid-cols-2" @onsubmit="() => SaveAsync(draft)">
+                    <Field Label="Name" Help="The system that uses it. Its runs show this name.">
+                        <input class="input" @bind="draft.Name" aria-label="API key name" placeholder="ServiceNow" />
+                    </Field>
+                    @if (draft.IsNew)
+                    {
+                        <Field Label="Expires"><ExpirySelect @bind-Days="draft.Days" /></Field>
+                    }
+                    else
+                    {
+                        <div class="flex items-end pb-2 text-sm">
+                            <label class="flex items-center gap-2">
+                                <input type="checkbox" class="size-4 accent-brand-600" @bind="draft.Enabled" /> Turned on
+                            </label>
+                        </div>
+                    }
+                    <Field Label="Scripts" Help="The only ones it can run, whatever their category. Scripts you add later aren't included.">
+                        <Combobox Id="@($"scripts-{draft.Id}")" Multiple CanSelectAll="false" Placeholder="Choose scripts"
+                                  Options="_scripts" Values="draft.ScriptIds" ValuesChanged="v => draft.ScriptIds = v" />
+                    </Field>
+                    <Field Label="Allowed addresses" Help="Optional. One IP address or range (10.0.0.0/24) per line; blank allows any.">
+                        <textarea class="input font-mono" rows="2" @bind="draft.Addresses" aria-label="Allowed addresses"></textarea>
+                    </Field>
+                    <div class="flex flex-wrap items-end justify-between gap-3 lg:col-span-2">
+                        <p class="text-xs text-slate-500 dark:text-slate-400">
+                            @if (draft.Info is { } info)
+                            {
+                                <span class="font-mono">@info.Hint…</span>
+                                <span class="@(info.ExpiresAtUtc < DateTime.UtcNow.AddDays(14) ? "font-medium text-rose-700 dark:text-rose-400" : "")">
+                                    @(info.ExpiresAtUtc <= DateTime.UtcNow ? "Expired" : "Expires") @Local(info.ExpiresAtUtc, "d").
+                                </span>
+                                <span>@(info.LastUsedAtUtc is { } used ? $"Last used {Local(used, "g")}." : "Never used.")</span>
+                                <br />
+                                <text>Created @Local(info.CreatedAtUtc, "g") by @info.CreatedBy.</text>
+                            }
+                            else
+                            {
+                                <text>Not created yet.</text>
+                            }
+                        </p>
+                        <div class="flex flex-wrap items-center gap-2">
+                            @if (draft.IsNew)
+                            {
+                                <button type="button" class="btn-ghost py-2" @onclick="() => _drafts.Remove(draft)" disabled="@_busy">Discard</button>
+                                <button type="submit" class="btn-primary" disabled="@_busy"><Icon Name="plus" /> Create key</button>
+                            }
+                            else if (draft.Confirm == Confirming.Replace)
+                            {
+                                <span class="text-sm">The old key stops working at once. New one lasts</span>
+                                <ExpirySelect @bind-Days="draft.Days" />
+                                <button type="button" class="btn-danger" @onclick="() => ReplaceAsync(draft)" disabled="@_busy">Replace key</button>
+                                <button type="button" class="btn-ghost py-2" @onclick="() => draft.Confirm = Confirming.Nothing">Keep</button>
+                            }
+                            else if (draft.Confirm == Confirming.Delete)
+                            {
+                                <span class="text-sm">@draft.Info!.Settings.Name won't be able to start scripts any more.</span>
+                                <button type="button" class="btn-danger" @onclick="() => DeleteAsync(draft)" disabled="@_busy">Delete key</button>
+                                <button type="button" class="btn-ghost py-2" @onclick="() => draft.Confirm = Confirming.Nothing">Keep</button>
+                            }
+                            else
+                            {
+                                <button type="button" class="btn-ghost py-2 text-rose-600" @onclick="() => draft.Confirm = Confirming.Delete" disabled="@_busy"><Icon Name="trash" /> Delete</button>
+                                <button type="button" class="btn-secondary" @onclick="() => draft.Confirm = Confirming.Replace" disabled="@_busy"><Icon Name="refresh-cw" /> Replace</button>
+                                <button type="submit" class="btn-primary" disabled="@_busy"><Icon Name="save" /> Save</button>
+                            }
+                        </div>
+                    </div>
+                </form>
+            }
+        </div>
+    </ChildContent>
+</ConfigPage>
+
+@code {
+    private enum Confirming { Nothing, Replace, Delete }
+
+    /// <summary>A key being edited; <see cref="Info"/> is null until it's created.</summary>
+    private sealed class Draft
+    {
+        public ApiKeyInfo? Info { get; init; }
+        public bool IsNew => Info is null;
+        public string Id => Info?.Id.ToString("N") ?? "new";
+        public string Name { get; set; } = "";
+        public IReadOnlyList<string> ScriptIds { get; set; } = [];
+        public string Addresses { get; set; } = "";
+        public bool Enabled { get; set; } = true;
+        public int Days { get; set; } = 90;
+        public Confirming Confirm { get; set; }
+
+        public ApiKeySettings ToSettings() => new(Name, ScriptIds, Addresses.Split('\n'), Enabled);
+    }
+
+    private List<Draft> _drafts = [];
+    private IReadOnlyList<SelectOption> _scripts = [];
+    private IReadOnlyList<string> _errors = [];
+    private string? _message;
+    private string? _newKey;
+    private string _newKeyName = "";
+    private bool? _copied;
+    private bool _busy;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    [CascadingParameter(Name = "ClientIp")]
+    private string? ClientIp { get; set; }
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _scripts =
+        [
+            .. Catalog.Scripts.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase)
+                .Select(s => new SelectOption { Value = s.Id, Label = $"{s.Name} ({s.Id})" }),
+        ];
+        _drafts =
+        [
+            .. (await Keys.ListAsync()).Select(k => new Draft
+            {
+                Info = k,
+                Name = k.Settings.Name,
+                // Without scripts that have been deleted, so saving drops them.
+                ScriptIds = [.. k.Settings.ScriptIds.Where(s => Catalog.FindScript(s) is not null)],
+                Addresses = string.Join('\n', k.Settings.AllowedAddresses),
+                Enabled = k.Settings.Enabled,
+            }),
+        ];
+    }
+
+    private void Add() => _drafts.Insert(0, new Draft());
+
+    private async Task SaveAsync(Draft draft)
+    {
+        if (draft.Info is null)
+        {
+            await RunAsync(async user => await ShowNewAsync(draft, await Keys.CreateAsync(user, draft.ToSettings(), draft.Days, ClientIp)));
+        }
+        else
+        {
+            await RunAsync(async user =>
+            {
+                _errors = await Keys.UpdateAsync(user, draft.Info.Id, draft.ToSettings(), ClientIp);
+                await DoneAsync($"Saved '{draft.Name.Trim()}'.");
+            });
+        }
+    }
+
+    private Task ReplaceAsync(Draft draft) =>
+        RunAsync(async user => await ShowNewAsync(draft, await Keys.ReplaceAsync(user, draft.Info!.Id, draft.Days, ClientIp)));
+
+    private Task DeleteAsync(Draft draft) =>
+        RunAsync(async user =>
+        {
+            _errors = await Keys.DeleteAsync(user, draft.Info!.Id, ClientIp) is { } error ? [error] : [];
+            await DoneAsync($"Deleted '{draft.Info.Settings.Name}'.");
+        });
+
+    private async Task RunAsync(Func<ClaimsPrincipal, Task> action)
+    {
+        _busy = true;
+        _message = null;
+        try
+        {
+            await action((await AuthState).User);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ShowNewAsync(Draft draft, NewApiKeyResult result)
+    {
+        _errors = result.Errors;
+        if (result.Key is not null)
+        {
+            _newKey = result.Key;
+            _newKeyName = draft.Info?.Settings.Name ?? draft.Name.Trim();
+            _copied = null;
+            await LoadAsync();
+        }
+    }
+
+    private async Task DoneAsync(string message)
+    {
+        if (_errors.Count == 0)
+        {
+            _message = message;
+            await LoadAsync();
+        }
+    }
+
+    private async Task CopyAsync() => _copied = await JS.TryInvokeAsync<bool>("specops.copyText", _newKey!);
+
+    private static string Local(DateTime utc, string format) =>
+        DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToLocalTime().ToString(format, System.Globalization.CultureInfo.CurrentCulture);
+}

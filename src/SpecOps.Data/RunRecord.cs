@@ -21,6 +21,12 @@ public sealed class RunRecord
 
     public string? ClientIp { get; set; }
 
+    /// <summary>For API runs: who the calling system says it's for. Not checked, so it never decides access.</summary>
+    public string? RequestedBy { get; set; }
+
+    /// <summary>For API runs: the calling system's own reference, such as a ticket number.</summary>
+    public string? Reference { get; set; }
+
     /// <summary>Parameter values as a JSON object, with sensitive values already masked.</summary>
     public string ParametersJson { get; set; } = "{}";
 

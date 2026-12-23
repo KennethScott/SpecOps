@@ -10,11 +10,38 @@ namespace SpecOps.Web.Services;
 
 public sealed record CategoryScripts(CategoryDefinition Category, IReadOnlyList<ScriptDefinition> Scripts);
 
-public sealed record StartRunResult(ScriptRun? Run, string? Error, IReadOnlyDictionary<string, string> FieldErrors)
+/// <summary>Why a run didn't start.</summary>
+public enum StartFailure
 {
-    public static StartRunResult Fail(string error) =>
-        new(null, error, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+    /// <summary>No such script, or the user can't run it (they aren't told which).</summary>
+    NotFound,
+
+    /// <summary>Something the user entered: see the error and field errors.</summary>
+    Invalid,
+
+    /// <summary>The script can't run on this server as it's set up.</summary>
+    Unavailable,
+
+    /// <summary>A run limit, or SpecOps is shutting down. Trying again later can work.</summary>
+    Refused,
 }
+
+public sealed record StartRunResult(
+    ScriptRun? Run,
+    string? Error,
+    IReadOnlyDictionary<string, string> FieldErrors,
+    StartFailure? Failure = null
+)
+{
+    public static StartRunResult Fail(string error, StartFailure failure) =>
+        new(null, error, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), failure);
+
+    public static StartRunResult Invalid(IReadOnlyDictionary<string, string> fieldErrors) =>
+        new(null, "Some parameters need attention.", fieldErrors, StartFailure.Invalid);
+}
+
+/// <summary>What another system says about a run it starts: who it's for, and its own reference (a ticket number).</summary>
+public sealed record RunOrigin(string? RequestedBy, string? Reference);
 
 /// <summary>
 /// The single place the UI asks "what can this user see/run" and starts runs.
@@ -42,12 +69,14 @@ public sealed class ScriptService(
         return
         [
             .. catalog
-                .Categories.Where(c => access.CanAccessCategory(c.Id))
-                .Select(c => new CategoryScripts(
+                .Categories.Select(c => new CategoryScripts(
                     c,
                     [
                         .. scripts
-                            .Where(s => string.Equals(s.CategoryId, c.Id, StringComparison.OrdinalIgnoreCase))
+                            .Where(s =>
+                                string.Equals(s.CategoryId, c.Id, StringComparison.OrdinalIgnoreCase)
+                                && access.CanRun(s)
+                            )
                             .OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase),
                     ]
                 ))
@@ -107,7 +136,8 @@ public sealed class ScriptService(
         ClaimsPrincipal user,
         string scriptId,
         IReadOnlyDictionary<string, string?> input,
-        string? clientIp
+        string? clientIp,
+        RunOrigin? origin = null
     )
     {
         ArgumentNullException.ThrowIfNull(user);
@@ -120,12 +150,15 @@ public sealed class ScriptService(
                 await audit.RecordAsync(user, AuditActions.ScriptDenied, scriptId, clientIp: clientIp);
             }
 
-            return StartRunResult.Fail("Script not found, or you don't have access to it.");
+            return StartRunResult.Fail("Script not found, or you don't have access to it.", StartFailure.NotFound);
         }
 
         if (!script.IsSupportedOnHost)
         {
-            return StartRunResult.Fail($"This script requires {script.Platforms} and can't run on this server.");
+            return StartRunResult.Fail(
+                $"This script requires {script.Platforms} and can't run on this server.",
+                StartFailure.Unavailable
+            );
         }
 
         // Drop-downs filled by a script: the value must be one it lists (usually from the cache, as the form just
@@ -160,12 +193,12 @@ public sealed class ScriptService(
                 errors[name] = error;
             }
 
-            return new StartRunResult(null, "Some parameters need attention.", errors);
+            return StartRunResult.Invalid(errors);
         }
 
         if (!validation.IsValid)
         {
-            return new StartRunResult(null, "Some parameters need attention.", validation.Errors);
+            return StartRunResult.Invalid(validation.Errors);
         }
 
         // Credential parameters: the validator checked the id is one the script allows; swap it for the real thing.
@@ -177,7 +210,8 @@ public sealed class ScriptService(
                 if (await vault.GetCredentialAsync(credentialId) is not { } credential)
                 {
                     return StartRunResult.Fail(
-                        $"The credential '{credentialId}' for {parameter.DisplayLabel} doesn't exist any more; ask an administrator."
+                        $"The credential '{credentialId}' for {parameter.DisplayLabel} doesn't exist any more; ask an administrator.",
+                        StartFailure.Unavailable
                     );
                 }
 
@@ -195,9 +229,20 @@ public sealed class ScriptService(
             UserName = user.DisplayName(),
             UserId = user.UserId(),
             ClientIp = clientIp,
+            RequestedBy = origin?.RequestedBy,
+            Reference = origin?.Reference,
         };
 
-        return await StartAsync(user, request, AuditActions.ScriptRun, run => JsonSerializer.Serialize(run.Parameters));
+        return await StartAsync(user, request, AuditActions.ScriptRun, run => origin is null
+                ? JsonSerializer.Serialize(run.Parameters)
+                : JsonSerializer.Serialize(
+                    new
+                    {
+                        run.Parameters,
+                        run.RequestedBy,
+                        run.Reference,
+                    }
+                ));
     }
 
     public async Task<StartRunResult> StartCodeAsync(
@@ -212,12 +257,12 @@ public sealed class ScriptService(
         if (!authorizer.GetAccess(user).IsAdmin)
         {
             await audit.RecordAsync(user, AuditActions.ScriptDenied, TerminalScriptId, code, clientIp);
-            return StartRunResult.Fail("Only administrators can use the Terminal.");
+            return StartRunResult.Fail("Only administrators can use the Terminal.", StartFailure.NotFound);
         }
 
         if (string.IsNullOrWhiteSpace(code))
         {
-            return StartRunResult.Fail("Enter some code to run.");
+            return StartRunResult.Fail("Enter some code to run.", StartFailure.Invalid);
         }
 
         var request = new ScriptRunRequest
@@ -361,7 +406,7 @@ public sealed class ScriptService(
         }
         catch (RunRejectedException ex)
         {
-            return StartRunResult.Fail(ex.Message);
+            return StartRunResult.Fail(ex.Message, StartFailure.Refused);
         }
 
         await audit.RecordAsync(user, auditAction, $"{request.ScriptId} {run.Id}", auditDetails(run), request.ClientIp);
