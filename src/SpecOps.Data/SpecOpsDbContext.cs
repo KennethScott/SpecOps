@@ -12,6 +12,8 @@ public sealed class SpecOpsDbContext(DbContextOptions<SpecOpsDbContext> options)
 
     public DbSet<CatalogVersion> CatalogVersions => Set<CatalogVersion>();
 
+    public DbSet<ScriptFileVersion> ScriptFileVersions => Set<ScriptFileVersion>();
+
     public DbSet<VaultCredential> Credentials => Set<VaultCredential>();
 
     public DbSet<ScheduleState> ScheduleStates => Set<ScheduleState>();
@@ -56,6 +58,15 @@ public sealed class SpecOpsDbContext(DbContextOptions<SpecOpsDbContext> options)
             version.Property(v => v.CreatedById).HasMaxLength(450);
             version.Property(v => v.CreatedBy).HasMaxLength(256);
             version.Property(v => v.Summary).HasMaxLength(512);
+        });
+
+        builder.Entity<ScriptFileVersion>(version =>
+        {
+            version.Property(v => v.Path).HasMaxLength(512);
+            version.Property(v => v.CreatedById).HasMaxLength(450);
+            version.Property(v => v.CreatedBy).HasMaxLength(256);
+            version.Property(v => v.Change).HasMaxLength(256);
+            version.HasIndex(v => v.Path);
         });
 
         builder.Entity<ScheduleState>(state =>

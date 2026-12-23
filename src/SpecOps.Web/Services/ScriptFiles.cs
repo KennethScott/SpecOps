@@ -13,10 +13,18 @@ public sealed record ScriptFileInfo(string Path, long Size, DateTimeOffset Modif
 /// <summary>
 /// Reads, writes, uploads and deletes script files (PowerShell, Python and Bash) under the scripts folder (ScriptsRoot) for the admin pages.
 /// Paths are always resolved inside that folder: anything outside it (absolute paths, "..") is refused. Admin-only
-/// and audited.
+/// and audited. Every change is kept as a version (<see cref="ScriptFileHistory"/>).
 /// </summary>
-public sealed class ScriptFiles(IOptionsMonitor<SpecOpsOptions> options, ISpecOpsAuthorizer authorizer, AuditLog audit)
+public sealed class ScriptFiles(
+    IOptionsMonitor<SpecOpsOptions> options,
+    ISpecOpsAuthorizer authorizer,
+    AuditLog audit,
+    ScriptFileHistory history
+) : IDisposable
 {
+    // One change at a time, so versions are in the order the files changed.
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
     /// <summary>Largest file the editor opens or saves.</summary>
     public const int MaxBytes = 1024 * 1024;
 
@@ -123,7 +131,7 @@ public sealed class ScriptFiles(IOptionsMonitor<SpecOpsOptions> options, ISpecOp
             return "The file is too large to save from the editor (1 MB limit).";
         }
 
-        return await WriteAsync(user, relativePath, bytes, "");
+        return await WriteAsync(user, relativePath, bytes);
     }
 
     /// <summary>
@@ -143,7 +151,7 @@ public sealed class ScriptFiles(IOptionsMonitor<SpecOpsOptions> options, ISpecOp
         await content.CopyToAsync(buffer);
         return buffer.Length > MaxUploadBytes
             ? $"{relativePath} is larger than {MaxUploadBytes / 1024 / 1024} MB."
-            : await WriteAsync(user, relativePath, buffer.ToArray(), ", uploaded");
+            : await WriteAsync(user, relativePath, buffer.ToArray(), "Uploaded");
     }
 
     /// <summary>Deletes a file from the scripts folder. Returns an error message, or null on success.</summary>
@@ -161,17 +169,133 @@ public sealed class ScriptFiles(IOptionsMonitor<SpecOpsOptions> options, ISpecOp
             return $"{relativePath} doesn't exist.";
         }
 
+        await _gate.WaitAsync();
         try
         {
+            await CaptureAsync(path);
             File.Delete(path);
+            await history.AddAsync(Key(path), user, "Deleted", null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return $"Couldn't delete {relativePath}: {ex.Message}";
         }
+        finally
+        {
+            _gate.Release();
+        }
 
         await audit.RecordAsync(user, AuditActions.ScriptFileDeleted, relativePath);
         return null;
+    }
+
+    /// <summary>
+    /// The file's versions, newest first (null if the path isn't allowed). The newest is what's on disk now, also if
+    /// someone changed the file outside SpecOps.
+    /// </summary>
+    public async Task<IReadOnlyList<ScriptFileVersionInfo>?> ListVersionsAsync(string? relativePath)
+    {
+        if (Resolve(relativePath) is not { } path)
+        {
+            return null;
+        }
+
+        await _gate.WaitAsync();
+        try
+        {
+            await CaptureAsync(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The file can't be read right now; its earlier versions still can.
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        return await history.ListAsync(Key(path));
+    }
+
+    /// <summary>A version's text ("" if the file was deleted), or null if it doesn't exist or is too big to show.</summary>
+    public async Task<string?> ReadVersionAsync(string relativePath, long versionId)
+    {
+        if (Resolve(relativePath) is not { } path || await history.FindAsync(Key(path), versionId) is not { } version)
+        {
+            return null;
+        }
+
+        if (version.Content is null)
+        {
+            return "";
+        }
+
+        if (version.Content.Length > MaxBytes)
+        {
+            return null;
+        }
+
+        using var reader = new StreamReader(new MemoryStream(version.Content));
+        return await reader.ReadToEndAsync();
+    }
+
+    /// <summary>Files that were deleted and can be restored from their history.</summary>
+    public async Task<IReadOnlyList<string>> ListDeletedAsync() =>
+        [
+            .. (await history.ListPathsAsync())
+                .Where(p => Resolve(p) is { } path && !File.Exists(path))
+                .Order(StringComparer.OrdinalIgnoreCase),
+        ];
+
+    /// <summary>
+    /// Puts an earlier version back exactly as it was (as a new version, so that can be undone too). Returns an error
+    /// message, or null on success.
+    /// </summary>
+    public async Task<string?> RestoreAsync(ClaimsPrincipal user, string relativePath, long versionId)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        if (Check(user, relativePath) is { } error)
+        {
+            return error;
+        }
+
+        var key = Key(Resolve(relativePath)!);
+        var number = (await history.ListAsync(key)).FirstOrDefault(v => v.Id == versionId)?.Number;
+        return number is null || (await history.FindAsync(key, versionId))?.Content is not { } content
+            ? "That version doesn't exist."
+            : await WriteAsync(user, relativePath, content, $"Restored version {number}");
+    }
+
+    public void Dispose() => _gate.Dispose();
+
+    /// <summary>How a file is known in its history.</summary>
+    private string Key(string fullPath) => Path.GetRelativePath(Root, fullPath).Replace('\\', '/');
+
+    /// <summary>
+    /// Keeps what's on disk if it isn't the newest version: a file from before SpecOps kept versions, or one that was
+    /// changed on the server. That way nothing is overwritten without a copy.
+    /// </summary>
+    private async Task CaptureAsync(string path)
+    {
+        var file = new FileInfo(path);
+        if (file.Exists && file.Length > MaxUploadBytes)
+        {
+            return;
+        }
+
+        var current = file.Exists ? await File.ReadAllBytesAsync(path) : null;
+        var latest = await history.LatestAsync(Key(path));
+        var known = current is null
+            ? latest?.Content is null
+            : latest?.Content is { } content && content.AsSpan().SequenceEqual(current);
+        if (!known)
+        {
+            var change =
+                latest is null ? "Original file"
+                : current is null ? "Deleted outside SpecOps"
+                : "Changed outside SpecOps";
+            await history.AddAsync(Key(path), null, change, current);
+        }
     }
 
     private string? Check(ClaimsPrincipal user, string relativePath)
@@ -186,28 +310,48 @@ public sealed class ScriptFiles(IOptionsMonitor<SpecOpsOptions> options, ISpecOp
             : null;
     }
 
-    private async Task<string?> WriteAsync(ClaimsPrincipal user, string relativePath, byte[] bytes, string note)
+    private async Task<string?> WriteAsync(
+        ClaimsPrincipal user,
+        string relativePath,
+        byte[] bytes,
+        string? change = null
+    )
     {
         var path = Resolve(relativePath)!;
-        var existed = File.Exists(path);
+        bool existed;
+        await _gate.WaitAsync();
         try
         {
+            existed = File.Exists(path);
+            change ??= existed ? "Saved" : "Created";
+            await CaptureAsync(path);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             // Write next to the file, then swap it in, so a running script never sees half a file.
             var temp = path + ".specops-tmp";
             await File.WriteAllBytesAsync(temp, bytes);
             File.Move(temp, path, overwrite: true);
+            if (
+                (await history.LatestAsync(Key(path)))?.Content is not { } latest
+                || !latest.AsSpan().SequenceEqual(bytes)
+            )
+            {
+                await history.AddAsync(Key(path), user, change, bytes);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return $"Couldn't save {relativePath}: {ex.Message}";
+        }
+        finally
+        {
+            _gate.Release();
         }
 
         await audit.RecordAsync(
             user,
             existed ? AuditActions.ScriptFileSaved : AuditActions.ScriptFileCreated,
             relativePath,
-            $"{bytes.Length:N0} bytes{note}"
+            $"{bytes.Length:N0} bytes, {change.ToLowerInvariant()}"
         );
         return null;
     }

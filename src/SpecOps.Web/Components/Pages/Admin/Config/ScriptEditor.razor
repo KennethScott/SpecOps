@@ -24,6 +24,10 @@
         @if (!_isNew)
         {
             <a href="scripts/@_script.Id" class="btn-secondary"><Icon Name="play" /> Open</a>
+            if (_fileExists)
+            {
+                <a href="@ScriptFileVersions.Href(_script.Path)" class="btn-secondary" title="Earlier versions of the code"><Icon Name="clock" /> History</a>
+            }
         }
         <button type="button" class="btn-primary" @onclick="SaveAsync" disabled="@(_busy || !RendererInfo.IsInteractive)"><Icon Name="save" /> Save</button>
     </Actions>

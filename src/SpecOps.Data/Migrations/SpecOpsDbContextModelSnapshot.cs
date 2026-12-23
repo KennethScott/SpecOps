@@ -15,7 +15,7 @@ partial class SpecOpsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261223030817_ScheduleStates";
+    public override string LastMigrationId => "20261223182440_ScriptFileVersions";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -330,6 +330,44 @@ partial class SpecOpsDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("ScheduleId");
 
                 b.ToTable("ScheduleStates");
+            });
+
+        modelBuilder.Entity("SpecOps.Data.ScriptFileVersion", b =>
+            {
+                b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Change")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("TEXT");
+
+                b.Property<byte[]>("Content")
+                    .HasColumnType("BLOB");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("CreatedBy")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("CreatedById")
+                    .HasMaxLength(450)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Path")
+                    .IsRequired()
+                    .HasMaxLength(512)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Path");
+
+                b.ToTable("ScriptFileVersions");
             });
 
         modelBuilder.Entity("SpecOps.Data.SpecOpsUser", b =>

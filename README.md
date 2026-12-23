@@ -35,6 +35,8 @@ any OpenID Connect provider or (on Windows servers) Windows accounts for sign-in
   admin's approval unless their email domain is auto-approved.
 - **Admin pages in the browser:** scripts, parameters, `.ps1` and `.py` code (Monaco editor), script file uploads, categories,
   policies, runspace profiles and credentials. Includes JSON import/export and version history with restore.
+- **Script history:** every change to a script file is kept, with who made it. Compare versions side by side and restore
+  any of them, even after the file was deleted.
 - **Credential vault:** service-account passwords are stored encrypted, and scripts receive them as a `PSCredential`.
 - **Terminal:** admins can run ad-hoc PowerShell, Python or Bash on the server. Every command is logged in full.
 - **Audit log, log viewer and user management:** all in the app.
@@ -144,6 +146,12 @@ Scripts, categories, policies, runspace profiles, schedules, credentials and run
 manage them under **Configure**. Every change is validated before it's saved, recorded in version history and applied
 without a restart. On first start, SpecOps imports them from `specops.json`. After that the file only supplies
 `ScriptsRoot`. You can import a `specops.json` again at any time under **Configure > Import & history**.
+
+Script code stays in files in the scripts folder, and the database keeps every version of them. Open **History** on a script
+or under **Configure > Script files** to compare versions or restore one. A restored file is exactly as it was, so signed
+scripts stay signed. Files changed directly on the server get a version too, when someone next opens their history or
+changes them in SpecOps. A script's form fields are part of the configuration, so those are restored under **Import &
+history**.
 
 Invalid `specops.json` or `Auth` settings stop the app at startup with a list of problems.
 

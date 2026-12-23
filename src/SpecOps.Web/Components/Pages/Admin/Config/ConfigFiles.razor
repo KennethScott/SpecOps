@@ -60,6 +60,7 @@
                                 <td class="px-4 py-3 tabular-nums text-slate-600 dark:text-slate-400">@Size(file.Size)</td>
                                 <td class="px-4 py-3 tabular-nums text-slate-600 dark:text-slate-400">@file.Modified.ToLocalTime().ToString("g")</td>
                                 <td class="whitespace-nowrap px-4 py-3 text-right">
+                                    <a href="@ScriptFileVersions.Href(file.Path)" class="btn-ghost py-1" title="History"><Icon Name="clock" /><span class="sr-only">History of @file.Path</span></a>
                                     @if (_confirmDelete == file.Path)
                                     {
                                         <span class="mr-2 text-xs text-slate-500">Delete @file.Path?</span>
@@ -81,6 +82,18 @@
             </div>
             <p class="mt-3 text-xs text-slate-500 dark:text-slate-400">"Used by" only knows the file each script runs; check that no script loads a helper before deleting it.</p>
         }
+
+        @if (_deleted.Count > 0)
+        {
+            <h2 class="mb-2 mt-6 font-semibold">Deleted files</h2>
+            <p class="text-sm text-slate-500 dark:text-slate-400">Open one to see its versions and restore it.</p>
+            <ul class="mt-2 grid gap-1 text-sm" aria-label="Deleted files">
+                @foreach (var path in _deleted)
+                {
+                    <li><a href="@ScriptFileVersions.Href(path)" class="font-mono text-xs hover:text-brand-700 hover:underline dark:hover:text-brand-500">@path</a></li>
+                }
+            </ul>
+        }
     </ChildContent>
 </ConfigPage>
 
@@ -88,6 +101,7 @@
     private const int MaxFilesPerUpload = 50;
 
     private IReadOnlyList<ScriptFileInfo> _files = [];
+    private IReadOnlyList<string> _deleted = [];
     private CatalogDocument _doc = new();
     private string _folder = "";
     private string? _confirmDelete;
@@ -97,10 +111,11 @@
     [CascadingParameter]
     private Task<AuthenticationState> AuthState { get; set; } = default!;
 
-    protected override void OnInitialized() => Load();
+    protected override Task OnInitializedAsync() => LoadAsync();
 
-    private void Load()
+    private async Task LoadAsync()
     {
+        _deleted = await Files.ListDeletedAsync();
         _files = Files.ListDetails();
         _doc = Admin.Load().Document;
     }
@@ -136,7 +151,7 @@
 
         _errors = errors;
         _message = uploaded.Count > 0 ? $"Uploaded {string.Join(", ", uploaded)}." : null;
-        Load();
+        await LoadAsync();
     }
 
     private async Task DeleteAsync(string path)
@@ -145,7 +160,7 @@
         _confirmDelete = null;
         _errors = error is null ? [] : [error];
         _message = error is null ? $"Deleted {path}." : null;
-        Load();
+        await LoadAsync();
     }
 
     private static string Size(long bytes) =>

@@ -61,6 +61,7 @@ public sealed class CatalogTests : IDisposable
         services.AddSingleton<ISpecOpsAuthorizer, SpecOpsAuthorizer>();
         services.AddSingleton<AuditLog>();
         services.AddSingleton<CatalogAdmin>();
+        services.AddSingleton<ScriptFileHistory>();
         services.AddSingleton<ScriptFiles>();
         _services = services.BuildServiceProvider();
 
@@ -390,6 +391,81 @@ public sealed class CatalogTests : IDisposable
                 .Select(e => e.Action)
         );
     }
+
+    [Fact]
+    public async Task Every_change_to_a_script_file_is_a_version_that_can_be_restored()
+    {
+        await LoadAsync();
+        var files = Get<ScriptFiles>();
+        // Not what the editor would write (no BOM), so this also shows that a restore gives back the exact bytes.
+        var original = "Write-Output 'one'\r\n"u8.ToArray();
+        Assert.Null(await files.UploadAsync(Admin(), "lib/Job.ps1", new MemoryStream(original)));
+        Assert.Null(await files.SaveAsync(Admin(), "lib/Job.ps1", "Write-Output 'two'"));
+        Assert.Null(await files.SaveAsync(Admin(), "lib/Job.ps1", "Write-Output 'two'"));
+        Assert.Null(await files.DeleteAsync(Admin(), "lib/Job.ps1"));
+
+        var versions = await files.ListVersionsAsync("lib/Job.ps1");
+
+        // Saving the same text again isn't a change.
+        Assert.Equal(
+            [(3, "Deleted", true), (2, "Saved", false), (1, "Uploaded", false)],
+            versions!.Select(v => (v.Number, v.Change, v.IsDeleted))
+        );
+        Assert.All(versions!, v => Assert.Equal("admin@contoso.com", v.CreatedBy));
+        Assert.Equal("Write-Output 'two'", await files.ReadVersionAsync("lib/Job.ps1", versions![1].Id));
+        Assert.Equal("", await files.ReadVersionAsync("lib/Job.ps1", versions[0].Id));
+        Assert.Equal(["lib/Job.ps1"], await files.ListDeletedAsync());
+
+        Assert.Null(await files.RestoreAsync(Admin(), "lib/Job.ps1", versions[2].Id));
+
+        Assert.Equal(original, await ReadBytesAsync("lib/Job.ps1"));
+        Assert.Equal("Restored version 1", (await files.ListVersionsAsync("lib/Job.ps1"))![0].Change);
+        Assert.Empty(await files.ListDeletedAsync());
+    }
+
+    [Fact]
+    public async Task Script_files_changed_outside_SpecOps_are_kept_before_they_are_overwritten()
+    {
+        await LoadAsync();
+        var files = Get<ScriptFiles>();
+        var path = Path.Combine(_scripts.FullName, "Job.ps1");
+        await File.WriteAllTextAsync(path, "original", TestContext.Current.CancellationToken);
+        Assert.Null(await files.SaveAsync(Admin(), "Job.ps1", "edited here"));
+        await File.WriteAllTextAsync(path, "edited on the server", TestContext.Current.CancellationToken);
+        Assert.Null(await files.SaveAsync(Admin(), "Job.ps1", "edited here again"));
+        File.Delete(path);
+
+        var versions = (await files.ListVersionsAsync("Job.ps1"))!;
+
+        Assert.Equal(
+            ["Deleted outside SpecOps", "Saved", "Changed outside SpecOps", "Saved", "Original file"],
+            versions.Select(v => v.Change)
+        );
+        Assert.Equal("edited on the server", await files.ReadVersionAsync("Job.ps1", versions[2].Id));
+        Assert.Equal("", versions[2].CreatedBy);
+        // Looking again adds nothing.
+        Assert.Equal(5, (await files.ListVersionsAsync("Job.ps1"))!.Count);
+    }
+
+    [Fact]
+    public async Task Versions_are_only_restored_by_admins_and_to_their_own_file()
+    {
+        await LoadAsync();
+        var files = Get<ScriptFiles>();
+        Assert.Null(await files.SaveAsync(Admin(), "One.ps1", "one"));
+        Assert.Null(await files.SaveAsync(Admin(), "Two.ps1", "two"));
+        var one = Assert.Single((await files.ListVersionsAsync("One.ps1"))!);
+
+        Assert.NotNull(await files.RestoreAsync(new ClaimsPrincipal(new ClaimsIdentity("test")), "One.ps1", one.Id));
+        Assert.NotNull(await files.RestoreAsync(Admin(), "Two.ps1", one.Id));
+        Assert.Null(await files.ReadVersionAsync("Two.ps1", one.Id));
+        Assert.Null(await files.ListVersionsAsync("../One.ps1"));
+        Assert.Empty((await files.ListVersionsAsync("Never.ps1"))!);
+        Assert.Equal("two", await files.ReadAsync("Two.ps1"));
+    }
+
+    private Task<byte[]> ReadBytesAsync(string path) =>
+        File.ReadAllBytesAsync(Path.Combine(_scripts.FullName, path), TestContext.Current.CancellationToken);
 
     [Fact]
     public void Catalog_json_round_trips_without_computed_properties()

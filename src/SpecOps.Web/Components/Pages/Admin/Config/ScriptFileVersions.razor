@@ -1,0 +1,146 @@
+@page "/admin/config/files/history"
+@attribute [Authorize(Policy = AuthenticationSetup.AdminPolicy)]
+@inject ScriptFiles Files
+
+<PageTitle>@FilePath · History · SpecOps</PageTitle>
+
+@if (_versions.Count == 0)
+{
+    <EmptyState Title="No history" Icon="clock">
+        There's no such script file. <a href="admin/config/files" class="font-medium text-brand-700 underline dark:text-brand-500">Back to script files</a>
+    </EmptyState>
+    return;
+}
+
+<ConfigPage Title="@FilePath" Errors="_errors" Message="@_message"
+            Description="Every version of this file. Restoring one adds a new version, so you can always go back. A script's form fields aren't in the file: restore those under Import & history.">
+    <ChildContent>
+        <div class="grid items-start gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
+            <ul class="card max-h-[42rem] divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800" aria-label="Versions">
+                @foreach (var version in _versions)
+                {
+                    <li>
+                        <button type="button" @onclick="() => ShowAsync(version)" aria-pressed="@(version == _selected ? "true" : "false")"
+                                class="@($"grid w-full gap-0.5 px-4 py-3 text-left text-sm {(version == _selected ? "bg-slate-100 dark:bg-slate-800" : "hover:bg-slate-50 dark:hover:bg-slate-800/50")}")">
+                            <span class="flex items-center gap-2 font-medium">
+                                Version @version.Number
+                                @if (version == _versions[0])
+                                {
+                                    <span class="badge bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">Current</span>
+                                }
+                            </span>
+                            <span>@version.Change</span>
+                            <span class="text-xs text-slate-500 dark:text-slate-400">
+                                @version.CreatedAt.ToLocalTime().ToString("g")@(version.CreatedBy.Length > 0 ? $", {version.CreatedBy}" : "")
+                            </span>
+                        </button>
+                    </li>
+                }
+            </ul>
+
+            <section class="card min-w-0 overflow-hidden">
+                <div class="flex flex-wrap items-center gap-3 border-b border-slate-200 px-4 py-3 text-sm dark:border-slate-800">
+                    <label class="flex items-center gap-2">
+                        Show
+                        <select class="input w-auto py-1.5" value="@(_againstCurrent ? "current" : "previous")" @onchange="ChooseComparisonAsync" aria-label="Show">
+                            <option value="previous">what version @_selected.Number changed</option>
+                            @if (_selected != _versions[0])
+                            {
+                                <option value="current">version @_selected.Number next to the current file</option>
+                            }
+                        </select>
+                    </label>
+                    @if (_selected != _versions[0] && !_selected.IsDeleted)
+                    {
+                        <button type="button" class="btn-secondary ml-auto py-1.5" @onclick="RestoreAsync" disabled="@_busy">
+                            <Icon Name="rotate-ccw" /> Restore version @_selected.Number
+                        </button>
+                    }
+                </div>
+                @if (_before is null || _after is null)
+                {
+                    <p class="p-5 text-sm text-slate-500 dark:text-slate-400">This file is too big to show here. It can still be restored.</p>
+                }
+                else
+                {
+                    @if (_before.ReplaceLineEndings("\n") == _after.ReplaceLineEndings("\n"))
+                    {
+                        <p class="border-b border-slate-200 px-4 py-2 text-sm text-slate-500 dark:border-slate-800 dark:text-slate-400" role="note">The text is the same in both.</p>
+                    }
+                    <CodeDiff Before="@_before" After="@_after" Language="ScriptLanguages.FromPath(FilePath!)" />
+                }
+            </section>
+        </div>
+    </ChildContent>
+</ConfigPage>
+
+@code {
+    private IReadOnlyList<ScriptFileVersionInfo> _versions = [];
+    private ScriptFileVersionInfo _selected = default!;
+    private bool _againstCurrent;
+    private string? _before;
+    private string? _after;
+    private IReadOnlyList<string> _errors = [];
+    private string? _message;
+    private bool _busy;
+
+    [SupplyParameterFromQuery(Name = "path")]
+    public string? FilePath { get; set; }
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    public static string Href(string path) => $"admin/config/files/history?path={Uri.EscapeDataString(path)}";
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _versions = await Files.ListVersionsAsync(FilePath) ?? [];
+        if (_versions.Count > 0)
+        {
+            await ShowAsync(_versions[0]);
+        }
+    }
+
+    private async Task ShowAsync(ScriptFileVersionInfo version)
+    {
+        _selected = version;
+        _againstCurrent &= version != _versions[0];
+        var text = await Files.ReadVersionAsync(FilePath!, version.Id);
+        if (_againstCurrent)
+        {
+            _before = text;
+            _after = await Files.ReadVersionAsync(FilePath!, _versions[0].Id);
+        }
+        else
+        {
+            var previous = _versions.FirstOrDefault(v => v.Number == version.Number - 1);
+            _before = previous is null ? "" : await Files.ReadVersionAsync(FilePath!, previous.Id);
+            _after = text;
+        }
+    }
+
+    private Task ChooseComparisonAsync(ChangeEventArgs e)
+    {
+        _againstCurrent = string.Equals(e.Value as string, "current", StringComparison.Ordinal);
+        return ShowAsync(_selected);
+    }
+
+    private async Task RestoreAsync()
+    {
+        _busy = true;
+        try
+        {
+            var number = _selected.Number;
+            var error = await Files.RestoreAsync((await AuthState).User, FilePath!, _selected.Id);
+            _errors = error is null ? [] : [error];
+            _message = error is null ? $"Restored version {number}. New runs use it straight away." : null;
+            await LoadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

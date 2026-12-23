@@ -114,6 +114,52 @@ public sealed class ConfigureTests(SpecOpsApp app)
     }
 
     [Fact]
+    public async Task An_earlier_version_of_a_script_file_can_be_compared_and_restored()
+    {
+        var page = await app.SignedInPageAsync();
+        await page.GotoInteractiveAsync("admin/config/files");
+        await app.WithDiagnosticsAsync(page, async () =>
+        {
+            foreach (var text in (string[])["first", "second"])
+            {
+                await page.GetByLabel("Files to upload")
+                    .SetInputFilesAsync(
+                        new FilePayload
+                        {
+                            Name = "E2EVersions.ps1",
+                            MimeType = "text/plain",
+                            Buffer = System.Text.Encoding.UTF8.GetBytes($"Write-Output '{text}'"),
+                        }
+                    );
+                await Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Uploaded E2EVersions.ps1.");
+                // The message is the same for both uploads: wait for the second on a fresh page.
+                await page.GotoInteractiveAsync("admin/config/files");
+            }
+
+            await page.GetByRole(AriaRole.Link, new() { Name = "History of E2EVersions.ps1" }).ClickAsync();
+            var versions = page.GetByRole(AriaRole.List, new() { Name = "Versions" }).GetByRole(AriaRole.Button);
+            await Expect(versions).ToHaveCountAsync(2);
+            var before = page.Locator(".monaco-diff-editor .editor.original .view-lines");
+            var after = page.Locator(".monaco-diff-editor .editor.modified .view-lines");
+            await Expect(before).ToContainTextAsync("first");
+            await Expect(after).ToContainTextAsync("second");
+
+            await versions.Last.ClickAsync();
+            await Expect(after).ToContainTextAsync("first");
+            await page.GetByLabel("Show", new() { Exact = true }).SelectOptionAsync("current");
+            await Expect(before).ToContainTextAsync("first");
+            await Expect(after).ToContainTextAsync("second");
+            await Expect(page.GetByLabel("Show", new() { Exact = true })).ToHaveValueAsync("current");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Restore version 1" }).ClickAsync();
+
+            await Expect(page.GetByRole(AriaRole.Status)).ToContainTextAsync("Restored version 1.");
+            await Expect(versions).ToHaveCountAsync(3);
+            await Expect(before).ToContainTextAsync("second");
+            await Expect(after).ToContainTextAsync("first");
+        });
+    }
+
+    [Fact]
     public async Task Policy_and_history_pages_load()
     {
         var page = await app.SignedInPageAsync();

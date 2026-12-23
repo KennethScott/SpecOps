@@ -1,0 +1,74 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+@* Two versions of a script side by side, read-only (Monaco, see Client/editor). *@
+<div class="relative">
+    <div @ref="_host" class="h-[36rem]" role="group" aria-label="Comparison"></div>
+    @if (_diff is null)
+    {
+        <div class="absolute inset-0 flex items-center justify-center bg-white text-sm text-slate-500 dark:bg-slate-900">
+            @(_failed ? "The comparison couldn't load. Reload the page to try again." : "Loading comparison…")
+        </div>
+    }
+</div>
+
+@code {
+    private ElementReference _host;
+    private IJSObjectReference? _module;
+    private IJSObjectReference? _diff;
+    private bool _failed;
+    private (string Before, string After, ScriptLanguage Language)? _shown;
+
+    [Parameter, EditorRequired]
+    public string Before { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string After { get; set; } = "";
+
+    [Parameter]
+    public ScriptLanguage Language { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try
+        {
+            if (firstRender)
+            {
+                _module = await JS.InvokeAsync<IJSObjectReference>("import", CodeEditor.EditorModule);
+                _diff = await _module.InvokeAsync<IJSObjectReference>("createDiff", _host);
+                StateHasChanged();
+            }
+
+            if (_diff is not null && _shown != (Before, After, Language))
+            {
+                _shown = (Before, After, Language);
+                await _diff.InvokeVoidAsync("show", Before, After, CodeEditor.MonacoLanguage(Language));
+            }
+        }
+        catch (JSException)
+        {
+            _failed = true;
+            StateHasChanged();
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or ObjectDisposedException) { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (_diff is { } diff)
+            {
+                _diff = null;
+                await diff.InvokeVoidAsync("dispose");
+                await diff.DisposeAsync();
+            }
+
+            if (_module is not null)
+            {
+                await _module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException) { }
+    }
+}
