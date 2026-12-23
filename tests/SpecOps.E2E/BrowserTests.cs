@@ -42,6 +42,40 @@ public sealed class BrowserTests(SpecOpsApp app)
     }
 
     [Fact]
+    public async Task The_console_follows_a_burst_of_output_unless_auto_scroll_is_off()
+    {
+        var page = await app.SignedInPageAsync();
+        await page.GotoInteractiveAsync("terminal");
+        var editor = page.Locator(".monaco-editor").First;
+        await Expect(editor).ToBeVisibleAsync();
+        var log = page.GetByRole(AriaRole.Log);
+
+        async Task RunAsync(string name)
+        {
+            await editor.ClickAsync();
+            await page.Keyboard.PressAsync("ControlOrMeta+A");
+            await page.Keyboard.InsertTextAsync($"1..600 | ForEach-Object {{ \"{name} $_\" }}");
+            await page.Keyboard.PressAsync("ControlOrMeta+Enter");
+        }
+
+        // Only the rows in view are on the page. Output that arrives all at once is the hard case, and the
+        // first run is slower to start, so try a few.
+        foreach (var name in new[] { "first", "second", "third" })
+        {
+            await RunAsync(name);
+            await Expect(log).ToContainTextAsync($"{name} 600");
+            await Expect(log).ToContainTextAsync("Finished:");
+        }
+
+        await page.GetByTitle("Auto-scroll").ClickAsync();
+        await RunAsync("still");
+        await Expect(log).ToContainTextAsync("still 1");
+        await Expect(page.GetByText("Succeeded", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(log).Not.ToContainTextAsync("still 600");
+        await Expect(log).ToHaveJSPropertyAsync("scrollTop", 0);
+    }
+
+    [Fact]
     public async Task The_heading_gets_focus_after_navigation_without_an_outline()
     {
         var page = await app.SignedInPageAsync();

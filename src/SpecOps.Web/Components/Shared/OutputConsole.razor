@@ -118,7 +118,8 @@
             }
             else
             {
-                <Virtualize Items="Visible" ItemSize="20" OverscanCount="30" Context="record">
+                @* The anchor also covers output that arrives in one batch: scrollToBottom then runs before the rows are laid out. *@
+                <Virtualize Items="Visible" ItemSize="20" OverscanCount="30" Context="record" AnchorMode="@(_autoScroll ? VirtualizeAnchorMode.End : VirtualizeAnchorMode.None)">
                     <div class="@($"flex gap-3 {KindCss(record.Stream)}")">
                         <span class="shrink-0 select-none text-console-muted tabular-nums">@record.Timestamp.ToLocalTime().ToString("HH:mm:ss")</span>
                         <span class="whitespace-pre">@record.Text</span>
