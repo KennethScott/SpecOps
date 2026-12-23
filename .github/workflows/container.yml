@@ -9,6 +9,12 @@ on:
 permissions:
   contents: read
 
+# One build per branch, PR or tag at a time: a newer push cancels an older build still running, so 'latest' is
+# always the newest commit and never overwritten by an older one finishing later.
+concurrency:
+  group: container-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   IMAGE: docker.io/kman0/specops
   # Pushes to master publish 'latest'; version tags (v2.0.0) also publish 2.0.0 and 2.0. Pull requests only build.
