@@ -38,7 +38,7 @@ function Assert-Healthy {
 
 $certificate = New-SelfSignedCertificate -DnsName specops.test -CertStoreLocation Cert:\LocalMachine\My
 $file = New-TemporaryFile
-Export-Certificate $certificate -FilePath $file | Out-Null
+Export-Certificate -Cert $certificate -FilePath $file | Out-Null
 Import-Certificate $file -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
 Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`n127.0.0.1 specops.test"
 
