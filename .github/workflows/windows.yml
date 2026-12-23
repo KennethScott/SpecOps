@@ -44,7 +44,7 @@ jobs:
           # Already compressed.
           compression-level: 0
 
-  # Version tags (v2.0.0) attach the zip to a GitHub release.
+  # Version tags (v2.0.0) attach the zip to a GitHub release; ones with a dash (v2.0.0-beta.1) to a pre-release.
   release:
     name: Publish the release
     if: startsWith(github.ref, 'refs/tags/v')
@@ -60,4 +60,5 @@ jobs:
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" ./*.zip --repo "$GITHUB_REPOSITORY" --title "SpecOps $GITHUB_REF_NAME" --generate-notes
+          PRERELEASE: ${{ contains(github.ref_name, '-') }}
+        run: gh release create "$GITHUB_REF_NAME" ./*.zip --repo "$GITHUB_REPOSITORY" --title "SpecOps $GITHUB_REF_NAME" --generate-notes --prerelease="$PRERELEASE"
