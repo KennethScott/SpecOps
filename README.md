@@ -51,6 +51,8 @@ A script running, with its generated form and every output stream:
 
 ### Docker (recommended)
 
+The image is on Docker Hub as [`kman0/specops`](https://hub.docker.com/r/kman0/specops) (amd64 and arm64).
+
 ```bash
 cp .env.example .env        # fill in a sign-in provider and your admin
 docker compose up -d        # http://<host>:8080

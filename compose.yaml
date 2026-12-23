@@ -8,7 +8,7 @@
 
 services:
   specops:
-    image: ghcr.io/kennethscott/specops:latest
+    image: kman0/specops:latest
     build: .
     restart: unless-stopped
     ports:

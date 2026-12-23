@@ -1,15 +1,34 @@
 # Running SpecOps in Docker
 
-SpecOps ships as a Linux container image: `ghcr.io/kennethscott/specops`. It runs on any Docker host; the typical
-setup is a Linux VM (VMware, Hyper-V, cloud) with Docker Compose.
+SpecOps ships as a Linux container image for amd64 and arm64, on Docker Hub as
+[`kman0/specops`](https://hub.docker.com/r/kman0/specops) and on GitHub as `ghcr.io/kennethscott/specops`. It runs
+on any Docker host; the typical setup is a Linux VM (VMware, Hyper-V, cloud) with Docker Compose.
+
+| Tag            | What it is                                     |
+| -------------- | ---------------------------------------------- |
+| `latest`       | The newest build of `master`.                  |
+| `2.0.0`, `2.0` | A release, and the newest release in a series. |
+| `sha-<commit>` | The build of one commit.                       |
 
 ## Quick start
+
+With Docker Compose (includes the optional HTTPS setup):
 
 ```bash
 git clone https://github.com/KennethScott/SpecOps.git && cd SpecOps
 cp .env.example .env        # uncomment and fill in a sign-in provider (below) and your admin
 docker compose up -d        # http://<host>:8080
 ```
+
+Or with just Docker:
+
+```bash
+curl -o .env https://raw.githubusercontent.com/KennethScott/SpecOps/master/.env.example   # then fill it in
+docker run -d --name specops --restart unless-stopped -p 8080:8080 -v specops-data:/data --env-file .env kman0/specops
+```
+
+To update, pull the new image and recreate the container (`docker compose pull && docker compose up -d`); your data
+stays in the `specops-data` volume.
 
 On first start SpecOps copies starter scripts and a sample `specops.json` into its data volume and imports
 them, so there's something to run straight away. From then on admins manage scripts, policies and the `.ps1`
@@ -188,7 +207,7 @@ Bash scripts run with the image's bash and the usual Ubuntu tools (`curl`, `sed`
 as `jq` or `openssh-client`, build your own image on top of it:
 
 ```dockerfile
-FROM ghcr.io/kennethscott/specops:latest
+FROM kman0/specops:latest
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends jq openssh-client && rm -rf /var/lib/apt/lists/*
 USER $APP_UID
