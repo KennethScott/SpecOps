@@ -13,8 +13,8 @@ It runs on Linux (Docker) and Windows. It's built with .NET 11, Blazor and Tailw
 any OpenID Connect provider or (on Windows servers) Windows accounts for sign-in, and keeps its data in SQLite.
 
 > This is v2, a rebuild of the original app, currently in **beta**: please
-> [report problems](https://github.com/KennethScott/SpecOps/issues). The v1 app (.NET 7, Windows and Active Directory only) is preserved at
-> tag `v1-final`.
+> [report problems](https://github.com/KennethScott/SpecOps/issues). The v1 app (.NET 7, Windows and Active Directory only) is still
+> available as [v1.2.2](https://github.com/KennethScott/SpecOps/releases/tag/V1.2.2).
 
 ## Features
 
@@ -33,8 +33,8 @@ any OpenID Connect provider or (on Windows servers) Windows accounts for sign-in
   by default.
 - **Access control:** policies map roles and identity-provider groups to script categories. New users wait for an
   admin's approval unless their email domain is auto-approved.
-- **Admin pages in the browser:** scripts, parameters, `.ps1` and `.py` code (Monaco editor), script file uploads, categories,
-  policies, runspace profiles and credentials. Includes JSON import/export and version history with restore.
+- **Admin pages in the browser:** scripts, parameters, `.ps1`, `.py` and `.sh` code (Monaco editor), script file uploads,
+  categories, policies, runspace profiles and credentials. Includes JSON import/export and version history with restore.
 - **Script history:** every change to a script file is kept, with who made it. Compare versions side by side and restore
   any of them, even after the file was deleted.
 - **Credential vault:** service-account passwords are stored encrypted, and scripts receive them as a `PSCredential`.
@@ -64,6 +64,16 @@ any OpenID Connect provider or (on Windows servers) Windows accounts for sign-in
     <td align="center" width="50%">
       <a href="docs/images/script-editor.png"><img src="docs/images/script-editor.png" alt="Editing a Python script"></a>
       <br><sub>Editing a script's code in the browser</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/images/script-history.png"><img src="docs/images/script-history.png" alt="Comparing two versions of a script"></a>
+      <br><sub>Every version of a script, to compare and restore</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/images/schedules.png"><img src="docs/images/schedules.png" alt="The schedules list"></a>
+      <br><sub>Scripts that run on a schedule</sub>
     </td>
     <td align="center" width="50%">
       <a href="docs/images/terminal.png"><img src="docs/images/terminal.png" alt="Running Bash in the Terminal"></a>
@@ -242,8 +252,8 @@ Choices scripts aren't runs: they're not in run history, and they don't count ag
 ### Policies
 
 A policy grants **categories** (or `*` for all) to **roles** (assigned on the Users page) and/or **groups** (from the
-sign-in provider, e.g. Entra group object IDs). Users only see the scripts they're allowed to run. Members of the
-built-in **Admin** role can run everything and use the Configure, Terminal, Users, Logs and Audit pages.
+sign-in provider: Entra group object IDs, or `CORP\Help Desk` with Windows sign-in). Users only see
+the scripts they're allowed to run. Members of the built-in **Admin** role can run everything and use the Configure, Terminal, Users, Logs and Audit pages.
 
 ### Runspace profiles
 
@@ -361,7 +371,7 @@ Every run gets an empty output folder: `$SpecOps.OutputPath` in PowerShell, `con
 them.
 
 ```powershell
-Get-ADUser -Filter * | Export-Csv (Join-Path $SpecOps.OutputPath 'users.csv') -NoTypeInformation
+Get-ADUser -Filter * | Export-Csv (Join-Path $SpecOps.OutputPath 'users.csv')
 ```
 
 Files can be downloaded by the person who started the run and admins, always as a download (never opened in the

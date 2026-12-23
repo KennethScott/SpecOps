@@ -55,7 +55,7 @@ $top
 
 # Files left in $SpecOps.OutputPath can be downloaded from the run page.
 if ($SpecOps.OutputPath) {
-    $top | Export-Csv -Path (Join-Path $SpecOps.OutputPath 'processes.csv') -NoTypeInformation
+    $top | Export-Csv -Path (Join-Path $SpecOps.OutputPath 'processes.csv')
     "Run $($SpecOps.RunId) by $($SpecOps.User): $Message" | Set-Content -Path (Join-Path $SpecOps.OutputPath 'summary.txt')
 }
 
