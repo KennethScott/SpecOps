@@ -204,43 +204,62 @@ Windows needed).
 ### Bash tools
 
 Bash scripts run with the image's bash and the usual Ubuntu tools (`curl`, `sed`, `awk`, `grep`...). For more, such
-as `jq` or `openssh-client`, build your own image on top of it:
+as `jq`, build your own image on top of it:
 
 ```dockerfile
 FROM kman0/specops:latest
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends jq openssh-client && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends jq && rm -rf /var/lib/apt/lists/*
 USER $APP_UID
 ```
 
 ## Active Directory and other Windows-only scripts
 
 The container runs PowerShell 7 on Linux, so Windows-only modules such as **ActiveDirectory**, GroupPolicy, DNS
-and DHCP server management aren't available inside it, and WinRM remoting from Linux isn't reliable. The proven
-pattern is a **Windows jump host** reached over **PowerShell SSH remoting**:
+and DHCP server management aren't available inside it, and WinRM remoting from Linux isn't reliable. If most of your
+scripts manage Windows computers, [install SpecOps on a Windows server](windows.md) instead: it needs none of this.
 
-1. On a domain-joined Windows server: install RSAT (AD module), PowerShell 7 and the OpenSSH Server, then add to
-   `C:\ProgramData\ssh\sshd_config`:
+From Docker, scripts can send their Windows part to a **Windows jump host**: a domain-joined server that runs it for
+them. They connect with PowerShell over SSH.
+
+1. **On the Windows server**, install RSAT (AD module), PowerShell 7 and the OpenSSH Server. Add this to
+   `C:\ProgramData\ssh\sshd_config`, above any `Match` line, then run `Restart-Service sshd`:
 
    ```
-   Subsystem powershell c:/progra~1/powershell/7/pwsh.exe -sshs -NoLogo
+   Subsystem powershell C:/progra~1/powershell/7/pwsh.exe -sshs
    ```
 
-   and restart the `sshd` service.
+2. **Create a key for SpecOps** on the Docker host. This prints the public key:
 
-2. Create a key pair for SpecOps, put the private key in `/data/ssh/id_ed25519`, and authorize the public key for
-   a service account on the jump host.
-3. In your scripts, run the AD part remotely:
+   ```bash
+   docker compose exec specops sh -c 'mkdir -p /data/ssh && ssh-keygen -t ed25519 -N "" -C specops -f /data/ssh/id_ed25519 && cat /data/ssh/id_ed25519.pub'
+   ```
+
+3. **Let that key in.** Use an ordinary domain account, such as `CORP\svc-specops`, that isn't an administrator of the
+   Windows server. Sign in to the server with it once and save the public key as
+   `C:\Users\svc-specops\.ssh\authorized_keys` (no file extension).
+4. **Store the account that does the work**, with its rights in AD, under **Configure > Credentials**. The key only
+   gets SpecOps onto the Windows server: Windows doesn't let a session opened with a key sign in to anything else, such
+   as a domain controller.
+5. **In your scripts**, ask for that credential and pass it on with `$using:`:
 
    ```powershell
+   param(
+       [Parameter(Mandatory)][string]$UserName,
+       [Parameter(Mandatory)][pscredential]$Account
+   )
    $session = @{
        HostName    = 'mgmt01.corp.contoso.com'
        UserName    = 'CORP\svc-specops'
        KeyFilePath = '/data/ssh/id_ed25519'
        Options     = @{ StrictHostKeyChecking = 'accept-new'; UserKnownHostsFile = '/data/ssh/known_hosts' }
    }
-   Invoke-Command @session -ScriptBlock { Get-ADUser -Identity $using:UserName -Properties LastLogonDate }
+   Invoke-Command @session -ErrorAction Stop -ScriptBlock {
+       Get-ADUser -Identity $using:UserName -Properties LastLogonDate -Credential $using:Account
+   }
    ```
+
+"Access denied" or "Unable to contact the server" from an AD command usually means its `-Credential` is missing.
 
 Cloud-side management (Microsoft Graph, Exchange Online, Azure, VMware PowerCLI) works directly from the container.
 
