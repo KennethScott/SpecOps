@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using SpecOps.Web.Infrastructure;
 
 namespace SpecOps.Tests.Web;
@@ -48,5 +49,23 @@ public sealed class SpecOpsPathsTests : IDisposable
 
         Assert.False(paths.SeedIfMissing(null));
         Assert.False(paths.SeedIfMissing(Path.Combine(_root.FullName, "missing")));
+    }
+
+    [Fact]
+    public void Server_settings_override_the_app_but_not_the_command_line()
+    {
+        File.WriteAllText(
+            Path.Combine(_root.FullName, "settings.json"),
+            """{ "AllowedHosts": "specops.corp.local", "PathBase": "/file" }"""
+        );
+        using var configuration = new ConfigurationManager();
+        configuration.AddInMemoryCollection([new("AllowedHosts", "*"), new("PathBase", "/app")]);
+        configuration.AddEnvironmentVariables();
+        configuration.AddCommandLine(["--PathBase=/command-line"]);
+
+        new SpecOpsPaths(_root.FullName, "").AddServerSettings(configuration);
+
+        Assert.Equal("specops.corp.local", configuration["AllowedHosts"]);
+        Assert.Equal("/command-line", configuration["PathBase"]);
     }
 }

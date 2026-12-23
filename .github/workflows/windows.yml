@@ -1,0 +1,63 @@
+name: Windows package
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Build and test the installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: src/SpecOps.Web/package-lock.json
+
+      - name: Build
+        shell: pwsh
+        env:
+          VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v0.0.0-dev' }}
+        run: ./deploy/windows/Build-Package.ps1 -Version $env:VERSION.TrimStart('v')
+
+      - name: Install, update and uninstall
+        shell: pwsh
+        run: ./tests/windows-install/Test-Install.ps1
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-package
+          path: artifacts/windows/*.zip
+          if-no-files-found: error
+          # Already compressed.
+          compression-level: 0
+
+  # Version tags (v2.0.0) attach the zip to a GitHub release.
+  release:
+    name: Publish the release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-package
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" ./*.zip --repo "$GITHUB_REPOSITORY" --title "SpecOps $GITHUB_REF_NAME" --generate-notes

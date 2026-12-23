@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Hosting.WindowsServices;
 using Serilog;
 using SpecOps.Core.Execution;
 using SpecOps.Core.Scripts;
@@ -13,8 +14,17 @@ if (args is [ScriptWorkerSetup.Argument, var pipeName])
     return;
 }
 
-var builder = WebApplication.CreateBuilder(args);
+// Windows services start in System32, so find appsettings.json and wwwroot next to the app instead.
+var builder = WebApplication.CreateBuilder(
+    new WebApplicationOptions
+    {
+        Args = args,
+        ContentRootPath = WindowsServiceHelpers.IsWindowsService() ? AppContext.BaseDirectory : null,
+    }
+);
 
+// Does nothing unless Windows started the app as a service.
+builder.Services.AddWindowsService(o => o.ServiceName = "SpecOps");
 builder.AddSpecOpsHosting();
 builder.AddSpecOpsAuthentication();
 builder.Services.AddSpecOpsRateLimiting();

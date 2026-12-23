@@ -13,6 +13,7 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" />
     <PackageReference Include="NetEscapades.AspNetCore.SecurityHeaders" />
     <PackageReference Include="Serilog.AspNetCore" />
   </ItemGroup>
@@ -68,6 +69,19 @@
     Outputs="wwwroot/js/specops.js;wwwroot/js/reconnect-modal.js;wwwroot/lib/editor/specops-editor.js"
   >
     <Exec Command="npm run build:client" />
+  </Target>
+
+  <!--
+    The Windows download (dotnet publish -r win-x64) is self-contained. PowerShell then looks for its built-in modules in
+    Modules next to the app, but its package publishes them under runtimes/<os>/lib/<framework>/Modules.
+  -->
+  <Target Name="PlacePowerShellModules" AfterTargets="Publish" Condition="$(RuntimeIdentifier.StartsWith('win-'))">
+    <ItemGroup>
+      <PowerShellModuleFiles Include="$(PublishDir)runtimes/win/lib/$(TargetFramework)/Modules/**/*" />
+    </ItemGroup>
+    <Error Condition="'@(PowerShellModuleFiles)' == ''" Text="PowerShell's built-in modules weren't published." />
+    <Copy SourceFiles="@(PowerShellModuleFiles)" DestinationFolder="$(PublishDir)Modules/%(RecursiveDir)" />
+    <RemoveDir Directories="$(PublishDir)runtimes" />
   </Target>
 
   <!-- Files created during the build aren't in the evaluation-time wwwroot glob; add them so they're served/published. -->

@@ -91,7 +91,14 @@ Prefer Docker Compose? Clone the repository, `cp .env.example .env`, fill it in,
 [docs/docker.md](docs/docker.md) covers sign-in, HTTPS (Caddy, your own certificates, or an existing proxy), adding
 scripts, PowerShell modules and Python packages, backups, and reaching Active Directory through a Windows jump host.
 
-### Develop or run on Windows
+### Windows server
+
+The better choice when your scripts manage Windows computers, such as for a help desk. SpecOps installs as a Windows
+service with HTTPS built in: download the zip from [Releases](https://github.com/KennethScott/SpecOps/releases) and
+run its install script. [docs/windows.md](docs/windows.md) covers that, updates, service accounts and running scripts
+on other computers.
+
+### Develop
 
 You need the .NET 11 SDK and Node.js 22+ (for the Tailwind and editor builds), plus Python 3 for Python scripts. Bash scripts on Windows use Git Bash.
 

@@ -13,6 +13,10 @@ runs everything:
 
 Run one project: `dotnet test --project tests/SpecOps.E2E`.
 
+The Windows installer is tested only in CI (`.github/workflows/windows.yml`), because it changes the machine:
+`tests/windows-install/Test-Install.ps1` installs the package as a service, runs a script in it, updates it and
+uninstalls it.
+
 Tests of Python scripts need Python 3 (`python3`, or `python`/`py` on Windows), and tests of Bash scripts need bash
 (Git Bash on Windows). They skip without them. CI sets `SPECOPS_REQUIRE_PYTHON=1` and `SPECOPS_REQUIRE_BASH=1`,
 which make them fail instead, so they can't silently stop running.

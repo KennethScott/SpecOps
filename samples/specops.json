@@ -19,7 +19,13 @@
 
     "Categories": [
       { "Id": "demo", "Name": "Demos", "Description": "Examples that show what SpecOps can do.", "SortOrder": 1 },
-      { "Id": "server", "Name": "Server", "Description": "Information about the SpecOps server.", "SortOrder": 2 }
+      { "Id": "server", "Name": "Server", "Description": "Information about the SpecOps server.", "SortOrder": 2 },
+      {
+        "Id": "remote",
+        "Name": "Remote computers",
+        "Description": "Check and fix other Windows computers.",
+        "SortOrder": 3
+      }
     ],
 
     // Who can run what. Members of the built-in "Admin" role can run everything and use the Terminal and Users pages.
@@ -29,7 +35,7 @@
         "Name": "Help desk",
         "Roles": ["HelpDesk"],
         "Groups": ["00000000-0000-0000-0000-000000000000"],
-        "Categories": ["demo"]
+        "Categories": ["demo", "remote"]
       },
       {
         "Name": "Operators",
@@ -197,6 +203,73 @@
             "Type": "Text",
             "Default": "*",
             "Suggestions": ["*", "Win*", "*Update*"]
+          }
+        ]
+      },
+      // These connect to other computers with PowerShell remoting, as the SpecOps service account (docs/windows.md).
+      {
+        "Id": "check-computer",
+        "Name": "Check a computer",
+        "CategoryId": "remote",
+        "Summary": "Is it on, on the network, and ready for remote scripts?",
+        "Path": "CheckComputer.ps1",
+        "Platforms": "Windows",
+        "Parameters": [
+          {
+            "Name": "ComputerName",
+            "Label": "Computer name",
+            "Type": "Text",
+            "Required": true,
+            "Placeholder": "PC-1234",
+            "Pattern": "[A-Za-z0-9][A-Za-z0-9.\\-]{0,252}"
+          }
+        ]
+      },
+      {
+        "Id": "computer-info",
+        "Name": "Computer info",
+        "CategoryId": "remote",
+        "Summary": "Windows version, signed-in user, last restart, memory and free disk space.",
+        "Path": "ComputerInfo.ps1",
+        "Platforms": "Windows",
+        "Parameters": [
+          {
+            "Name": "ComputerName",
+            "Label": "Computer name",
+            "Type": "Text",
+            "Required": true,
+            "Placeholder": "PC-1234",
+            "Pattern": "[A-Za-z0-9][A-Za-z0-9.\\-]{0,252}"
+          }
+        ]
+      },
+      {
+        "Id": "restart-remote-service",
+        "Name": "Restart a service",
+        "CategoryId": "remote",
+        "Summary": "Restart the print spooler or another common service on a computer.",
+        "Path": "RestartRemoteService.ps1",
+        "Platforms": "Windows",
+        "Parameters": [
+          {
+            "Name": "ComputerName",
+            "Label": "Computer name",
+            "Type": "Text",
+            "Required": true,
+            "Placeholder": "PC-1234",
+            "Pattern": "[A-Za-z0-9][A-Za-z0-9.\\-]{0,252}"
+          },
+          {
+            "Name": "ServiceName",
+            "Label": "Service",
+            "Type": "Select",
+            "Required": true,
+            "Default": "Spooler",
+            "Options": [
+              { "Value": "Spooler", "Label": "Print spooler" },
+              { "Value": "wuauserv", "Label": "Windows Update" },
+              { "Value": "BITS", "Label": "Background transfers (BITS)" }
+            ]
           }
         ]
       }

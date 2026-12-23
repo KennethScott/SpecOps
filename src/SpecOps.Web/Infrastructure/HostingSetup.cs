@@ -2,6 +2,10 @@ using System.Net;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration.EnvironmentVariables;
+using Microsoft.Extensions.Configuration.Json;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting.WindowsServices;
 using Microsoft.Extensions.Options;
 using Serilog;
 using SpecOps.Core.Configuration;
@@ -57,6 +61,28 @@ public sealed record SpecOpsPaths(string DataDirectory, string ConfigFile)
 
         return File.Exists(ConfigFile);
     }
+
+    /// <summary>
+    /// Adds the data directory's settings.json, if there is one: this server's own appsettings (sign-in, HTTPS, host
+    /// name), kept apart from the app so updates never replace it. Environment variables and the command line still win.
+    /// </summary>
+    public void AddServerSettings(IConfigurationManager configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var settings = new JsonConfigurationSource
+        {
+            FileProvider = new PhysicalFileProvider(DataDirectory),
+            Path = "settings.json",
+            Optional = true,
+        };
+        var environmentVariables = configuration
+            .Sources.ToList()
+            .FindLastIndex(s => s is EnvironmentVariablesConfigurationSource);
+        configuration.Sources.Insert(
+            environmentVariables < 0 ? configuration.Sources.Count : environmentVariables,
+            settings
+        );
+    }
 }
 
 public static class HostingSetup
@@ -65,6 +91,7 @@ public static class HostingSetup
     {
         ArgumentNullException.ThrowIfNull(builder);
         var paths = SpecOpsPaths.Resolve(builder.Configuration, builder.Environment);
+        paths.AddServerSettings(builder.Configuration);
         paths.SeedIfMissing(builder.Configuration["SpecOps:SeedDirectory"]);
         builder.Services.AddSingleton(paths);
 
@@ -135,10 +162,16 @@ public static class HostingSetup
         builder.Services.AddHealthChecks().AddDbContextCheck<SpecOpsDbContext>();
 
         // Keys survive restarts/redeploys so sign-in cookies stay valid.
-        builder
+        var dataProtection = builder
             .Services.AddDataProtection()
             .SetApplicationName("SpecOps")
             .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(paths.DataDirectory, "keys")));
+        if (WindowsServiceHelpers.IsWindowsService())
+        {
+            // Windows encrypts the key files for this machine, so a copy of the data folder doesn't give away stored
+            // passwords. For the machine rather than the account, so the service's account can be changed.
+            dataProtection.ProtectKeysWithDpapi(protectToLocalMachine: true);
+        }
 
         // Reverse proxy support: trust X-Forwarded-* only from loopback and the configured proxies/networks.
         builder.Services.Configure<ForwardedHeadersOptions>(o =>
