@@ -15,7 +15,7 @@
     @switch (Definition.Type)
     {
         case ParameterType.Select when Definition.HasDynamicChoices:
-            <div class="flex gap-2">
+            <div class="flex items-start gap-2">
                 <div class="min-w-0 flex-1">
                     <Combobox Id="@InputId" Options="@(Choices ?? [])" Values="SelectedValues" ValuesChanged="OnValuesChanged"
                               Multiple="Definition.Multiple" CanSelectAll="Definition.Max is null" Required="Definition.Required"

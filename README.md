@@ -43,6 +43,10 @@ A script running, with its generated form and every output stream:
 
 <img src="docs/images/run-output.png" width="800" alt="The Demo script's form and its live output">
 
+A searchable drop-down that a script fills in, with several choices picked:
+
+<img src="docs/images/drop-down.png" width="800" alt="Picking processes from a searchable multi-select filled by a script">
+
 | Scripts                                                                | Script editor                                                                       | Terminal                                                                              |
 | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | <img src="docs/images/scripts.png" width="260" alt="The scripts list"> | <img src="docs/images/script-editor.png" width="260" alt="Editing a Python script"> | <img src="docs/images/terminal.png" width="260" alt="Running Python in the Terminal"> |
@@ -51,12 +55,22 @@ A script running, with its generated form and every output stream:
 
 ### Docker (recommended)
 
-The image is on Docker Hub as [`kman0/specops`](https://hub.docker.com/r/kman0/specops) (amd64 and arm64).
+The image is on Docker Hub as [`kman0/specops`](https://hub.docker.com/r/kman0/specops), for amd64 and arm64.
+`latest` is the newest build of `master`. You don't need to clone this repository:
 
 ```bash
-cp .env.example .env        # fill in a sign-in provider and your admin
-docker compose up -d        # http://<host>:8080
+curl -o .env https://raw.githubusercontent.com/KennethScott/SpecOps/master/.env.example
+# Edit .env: uncomment a sign-in provider (Microsoft Entra ID, Google or OIDC) and set yourself as admin.
+docker run -d --name specops --restart unless-stopped -p 8080:8080 -v specops-data:/data --env-file .env kman0/specops
 ```
+
+Then open http://localhost:8080. On your own machine `localhost` works without HTTPS, because sign-in providers
+accept localhost redirects. For a server, people need HTTPS: [compose.caddy.yaml](compose.caddy.yaml) adds it with
+automatic certificates. Everything SpecOps keeps is in the `specops-data` volume, starter scripts included.
+
+To update: `docker pull kman0/specops`, then remove and re-run the container. Your data stays in the volume.
+
+Prefer Docker Compose? Clone the repository, `cp .env.example .env`, fill it in, and run `docker compose up -d`.
 
 [docs/docker.md](docs/docker.md) covers sign-in, HTTPS (Caddy, your own certificates, or an existing proxy), adding
 scripts, PowerShell modules and Python packages, backups, and reaching Active Directory through a Windows jump host.

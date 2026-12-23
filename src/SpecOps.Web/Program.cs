@@ -42,6 +42,10 @@ builder.Services.AddHostedService<RunHistoryCleanup>();
 
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 
+// A bad request to an endpoint (a missing form or antiforgery token) is a 400 in every environment. Development's
+// default throws instead, which logs a misleading 500 with a stack trace before the 400 goes out.
+builder.Services.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(o => o.ThrowOnBadRequest = false);
+
 var app = builder.Build();
 
 app.UseForwardedHeaders();

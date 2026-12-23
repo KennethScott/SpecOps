@@ -4,8 +4,10 @@
 @inject IJSRuntime JS
 
 <div class="relative">
-    <div class="input flex cursor-text flex-wrap items-center gap-1.5 py-1.5 focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/30 @(Invalid ? "input-invalid" : null) @(Disabled ? "cursor-not-allowed opacity-60" : null)"
+    <div class="input flex cursor-text items-center gap-1.5 py-1.5 focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/30 @(Invalid ? "input-invalid" : null) @(Disabled ? "cursor-not-allowed opacity-60" : null)"
          @onclick="OpenFromClickAsync">
+        @* Chips and the text box wrap onto more lines; the clear and open icons stay on the right. *@
+        <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
         @if (Multiple)
         {
             @foreach (var value in Values)
@@ -27,9 +29,10 @@
                aria-activedescendant="@(_open && _active < _visible.Count ? OptionId(_active) : null)"
                aria-required="@(Required ? "true" : null)" aria-invalid="@(Invalid ? "true" : null)" aria-busy="@(Busy ? "true" : null)"
                @oninput="OnInput" @onkeydown="OnKeyDownAsync" @onfocus="Open" @onblur="Close" />
+        </div>
         @if (Values.Count > 0 && !Disabled)
         {
-            <button type="button" tabindex="-1" class="rounded-sm p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+            <button type="button" tabindex="-1" class="shrink-0 rounded-sm p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                     aria-label="Clear" title="Clear" @onmousedown:preventDefault @onclick="ClearAsync" @onclick:stopPropagation>
                 <Icon Name="x" Class="size-4" />
             </button>
