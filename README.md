@@ -39,17 +39,33 @@ any OpenID Connect provider for sign-in, and keeps its data in SQLite.
 
 ## Screenshots
 
-A script running, with its generated form and every output stream:
+<p align="center">
+  <img src="docs/images/run-output.png" width="800" alt="The Demo script's generated form and its live output">
+  <br><sub>A script running: its generated form and every output stream, live.</sub>
+</p>
 
-<img src="docs/images/run-output.png" width="800" alt="The Demo script's form and its live output">
-
-A searchable drop-down that a script fills in, with several choices picked:
-
-<img src="docs/images/drop-down.png" width="800" alt="Picking processes from a searchable multi-select filled by a script">
-
-| Scripts                                                                | Script editor                                                                       | Terminal                                                                              |
-| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| <img src="docs/images/scripts.png" width="260" alt="The scripts list"> | <img src="docs/images/script-editor.png" width="260" alt="Editing a Python script"> | <img src="docs/images/terminal.png" width="260" alt="Running Python in the Terminal"> |
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/images/drop-down.png"><img src="docs/images/drop-down.png" alt="Picking processes from a searchable multi-select filled by a script"></a>
+      <br><sub>A searchable drop-down filled by a script, with several choices picked</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/images/scripts.png"><img src="docs/images/scripts.png" alt="The scripts list"></a>
+      <br><sub>The scripts each user can run, by category</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/images/script-editor.png"><img src="docs/images/script-editor.png" alt="Editing a Python script"></a>
+      <br><sub>Editing a script's code in the browser</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/images/terminal.png"><img src="docs/images/terminal.png" alt="Running Python in the Terminal"></a>
+      <br><sub>Ad-hoc PowerShell, Python or Bash in the Terminal</sub>
+    </td>
+  </tr>
+</table>
 
 ## Getting started
 
