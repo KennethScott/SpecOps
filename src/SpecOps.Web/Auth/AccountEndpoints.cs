@@ -23,7 +23,8 @@ public static class AccountEndpoints
 
         account.MapPost("/external-login", ExternalLoginAsync);
         account.MapGet("/external-callback", ExternalCallbackAsync);
-        account.MapGet("/windows-login", WindowsLoginAsync);
+        // The handshake's first answers are 401s. The "not found" page would run those requests again, which breaks it.
+        account.MapGet("/windows-login", WindowsLoginAsync).WithMetadata(new SkipStatusCodePagesAttribute());
         account.MapPost("/dev-login", DevLoginAsync);
         account.MapPost("/logout", LogoutAsync);
 
