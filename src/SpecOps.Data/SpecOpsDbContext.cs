@@ -14,6 +14,8 @@ public sealed class SpecOpsDbContext(DbContextOptions<SpecOpsDbContext> options)
 
     public DbSet<VaultCredential> Credentials => Set<VaultCredential>();
 
+    public DbSet<ScheduleState> ScheduleStates => Set<ScheduleState>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -54,6 +56,14 @@ public sealed class SpecOpsDbContext(DbContextOptions<SpecOpsDbContext> options)
             version.Property(v => v.CreatedById).HasMaxLength(450);
             version.Property(v => v.CreatedBy).HasMaxLength(256);
             version.Property(v => v.Summary).HasMaxLength(512);
+        });
+
+        builder.Entity<ScheduleState>(state =>
+        {
+            state.HasKey(s => s.ScheduleId);
+            state.Property(s => s.ScheduleId).HasMaxLength(128);
+            state.Property(s => s.LastStatus).HasMaxLength(32);
+            state.Property(s => s.LastProblem).HasMaxLength(1024);
         });
 
         builder.Entity<VaultCredential>(credential =>

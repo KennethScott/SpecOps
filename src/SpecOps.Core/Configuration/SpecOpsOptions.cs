@@ -23,6 +23,8 @@ public sealed class SpecOpsOptions
     public IList<RunspaceProfile> RunspaceProfiles { get; init; } = [];
 
     public IList<ScriptDefinition> Scripts { get; init; } = [];
+
+    public IList<ScheduleDefinition> Schedules { get; init; } = [];
 }
 
 public sealed class RunnerOptions

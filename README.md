@@ -24,6 +24,8 @@ any OpenID Connect provider for sign-in, and keeps its data in SQLite.
 - **Live output:** every PowerShell stream (output, errors, warnings, information, verbose, debug, progress) streams
   to the browser as it happens, and Python and Bash scripts get the same streams through a small helper. Refreshing the page or reconnecting loses nothing, and runs can be cancelled.
 - **Results:** objects a script outputs are also shown as sortable, filterable tables and can be exported to CSV or JSON.
+- **Schedules:** run a script every night, every Monday or on any cron schedule, and get a Teams, Slack or email alert
+  when it fails.
 - **Output files:** files a script writes to its run's output folder (a CSV report, a log bundle) can be downloaded
   from the run page, one at a time or all together as a zip.
 - **Run history:** every run (who, when, parameters, status, output and results) is kept in the database, 90 days
@@ -136,7 +138,7 @@ SpecOps keeps everything in its data directory (`data` next to the app, `/data` 
 Data Protection keys, `specops.json`, the scripts folder and runs' output files (`runs`). **Back up the whole
 folder.**
 
-Scripts, categories, policies, runspace profiles, credentials and runner settings live in the database, and admins
+Scripts, categories, policies, runspace profiles, schedules, credentials and runner settings live in the database, and admins
 manage them under **Configure**. Every change is validated before it's saved, recorded in version history and applied
 without a restart. On first start, SpecOps imports them from `specops.json`. After that the file only supplies
 `ScriptsRoot`. You can import a `specops.json` again at any time under **Configure > Import & history**.
@@ -251,6 +253,36 @@ Admins store service accounts under **Configure > Credentials** instead of putti
 
 Back up `data/keys` together with the database. Without the keys, stored passwords can't be decrypted and must be
 entered again.
+
+### Schedules
+
+Admins can have a script run by itself, with saved parameter values: use **Schedule** on its page, or **Configure >
+Schedules**. Pick a time in any time zone (daylight saving is taken care of), or write a cron expression. The list shows
+each schedule's next run and how the last one went, and **Run now** tries it out.
+
+- Its runs are in run history as `Schedule: <name>`, where admins can see them. Scripts see that name
+  as the user, too.
+- A schedule can use any script, whoever set it up.
+- If the previous run is still going, the new one is skipped.
+- Schedules only run while SpecOps does. For each one you choose whether a time it missed is made up, once, when
+  SpecOps starts again.
+- Passwords and other sensitive values can't be saved in a schedule. Use a stored credential.
+
+**Alerts:** when a scheduled run fails, finishes with errors or can't start, SpecOps can tell someone. Set this up in
+the server's settings (environment variables, or `settings.json` on Windows), then use **Send a test alert** on the
+Schedules page:
+
+```json
+"Alerts": {
+  "SiteUrl": "https://specops.contoso.com",
+  "WebhookUrl": "https://hooks.slack.com/services/...",
+  "Email": { "Host": "smtp.contoso.com", "From": "specops@contoso.com", "To": ["servicedesk@contoso.com"] }
+}
+```
+
+Either one is enough. `WebhookUrl` can be a Slack or Teams incoming webhook, or any address that accepts a JSON POST.
+For a mail server that needs signing in, add `Port`, `UseTls`, `UserName` and `Password`. Alerts include the first few
+error messages, so make sure scripts don't put secrets in them.
 
 ### Runner settings
 

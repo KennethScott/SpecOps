@@ -1,0 +1,162 @@
+@* A script's parameter fields, with their values: defaults, stored credentials' names and drop-downs filled by a script.
+   Used to run a script and to schedule one. *@
+@implements IDisposable
+@inject ScriptService Scripts
+@inject CredentialVault Vault
+
+@foreach (var parameter in Script.Parameters)
+{
+    <ParameterField Definition="parameter"
+                    Value="@_values.GetValueOrDefault(parameter.Name)"
+                    ValueChanged="v => _values[parameter.Name] = v"
+                    Error="@Errors.GetValueOrDefault(parameter.Name)"
+                    Disabled="@(Disabled || !RendererInfo.IsInteractive)"
+                    CredentialNames="_credentialNames"
+                    Choices="@_choices.GetValueOrDefault(parameter.Name)?.Options"
+                    ChoicesLoading="@(_choices.GetValueOrDefault(parameter.Name)?.Loading == true)"
+                    ChoicesError="@_choices.GetValueOrDefault(parameter.Name)?.Error"
+                    OnRefreshChoices="() => LoadChoicesAsync(parameter, refresh: true)" />
+}
+
+@code {
+    /// <summary>A drop-down filled by a script: its choices once listed, and whether it's listing them now.</summary>
+    private sealed class ChoiceState
+    {
+        public IReadOnlyList<SelectOption>? Options { get; set; }
+
+        public bool Loading { get; set; }
+
+        public string? Error { get; set; }
+    }
+
+    private readonly CancellationTokenSource _disposed = new();
+    private Dictionary<string, string?> _values = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, ChoiceState> _choices = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, string> _credentialNames = new(StringComparer.OrdinalIgnoreCase);
+    private ScriptDefinition? _loaded;
+    private ClaimsPrincipal _user = new();
+
+    [Parameter, EditorRequired]
+    public ScriptDefinition Script { get; set; } = default!;
+
+    /// <summary>Values to start from instead of the defaults (a saved schedule's).</summary>
+    [Parameter]
+    public IEnumerable<KeyValuePair<string, string?>>? InitialValues { get; set; }
+
+    [Parameter]
+    public IReadOnlyDictionary<string, string> Errors { get; set; } = new Dictionary<string, string>();
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    /// <summary>Raised when drop-downs start or finish loading (see <see cref="IsLoading"/>).</summary>
+    [Parameter]
+    public EventCallback LoadingChanged { get; set; }
+
+    [CascadingParameter(Name = "ClientIp")]
+    private string? ClientIp { get; set; }
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    /// <summary>The form's values by parameter name.</summary>
+    public IReadOnlyDictionary<string, string?> Values => _values;
+
+    public bool IsLoading => _choices.Values.Any(c => c.Loading);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _user = (await AuthState).User;
+        if (string.Equals(_loaded?.Id, Script.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _loaded = Script;
+        _choices = new(StringComparer.OrdinalIgnoreCase);
+        Reset();
+        foreach (var (name, value) in InitialValues ?? [])
+        {
+            _values[name] = value;
+        }
+
+        // Not while prerendering: the interactive render that follows lists them, so they'd run twice.
+        var loading = RendererInfo.IsInteractive
+            ? Script.Parameters.Where(p => p.HasDynamicChoices).Select(p => LoadChoicesAsync(p, refresh: false)).ToList()
+            : [];
+        if (Script.Parameters.Any(p => p.Type == ParameterType.Credential))
+        {
+            _credentialNames = (await Vault.ListAsync()).ToDictionary(c => c.Id, c => c.Name, StringComparer.OrdinalIgnoreCase);
+        }
+
+        await Task.WhenAll(loading);
+    }
+
+    /// <summary>Back to the script's defaults.</summary>
+    public void Reset()
+    {
+        _values = new(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in Script.Parameters)
+        {
+            _values[p.Name] = p.HasDynamicChoices ? Listed(p, p.Default) : p.Default ?? p.Type switch
+            {
+                ParameterType.Range => (p.Min ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ParameterType.Credential when p.Options.Count == 1 => p.Options[0].Value,
+                _ => null,
+            };
+        }
+    }
+
+    /// <summary>Of a form value, the choices the script listed (one per line for a multi-select).</summary>
+    private string? Listed(ScriptParameterDefinition p, string? value)
+    {
+        var options = _choices.GetValueOrDefault(p.Name)?.Options ?? [];
+        bool IsListed(string v) => options.Any(o => string.Equals(o.Value, v, StringComparison.Ordinal));
+        return p.Multiple
+            ? ScriptParameterDefinition.JoinValues(ScriptParameterDefinition.SplitValues(value).Where(IsListed))
+            : value is not null && IsListed(value) ? value : null;
+    }
+
+    /// <summary>Lists a drop-down's choices; the field shows "Loading…" meanwhile.</summary>
+    private async Task LoadChoicesAsync(ScriptParameterDefinition parameter, bool refresh)
+    {
+        var state = _choices.GetValueOrDefault(parameter.Name) ?? (_choices[parameter.Name] = new ChoiceState());
+        state.Loading = true;
+        state.Error = null;
+        await LoadingChanged.InvokeAsync();
+
+        ChoiceListResult result;
+        try
+        {
+            result = await Scripts.ListChoicesAsync(_user, Script.Id, parameter.Name, ClientIp, refresh, _disposed.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        // Moved on to another script meanwhile: this list isn't wanted any more.
+        if (!ReferenceEquals(_choices.GetValueOrDefault(parameter.Name), state))
+        {
+            return;
+        }
+
+        state.Loading = false;
+        state.Error = result.Error;
+        if (result.Succeeded)
+        {
+            state.Options = result.Options;
+            // Keep what's chosen if it's still listed; otherwise start from the default.
+            _values[parameter.Name] = Listed(parameter, _values.GetValueOrDefault(parameter.Name)) ?? Listed(parameter, parameter.Default);
+        }
+
+        StateHasChanged();
+        await LoadingChanged.InvokeAsync();
+    }
+
+    public void Dispose()
+    {
+        _disposed.Cancel();
+        _disposed.Dispose();
+    }
+}

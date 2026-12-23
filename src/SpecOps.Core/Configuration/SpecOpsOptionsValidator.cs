@@ -23,6 +23,7 @@ public sealed partial class SpecOpsOptionsValidator : IValidateOptions<SpecOpsOp
         ValidatePolicies(options, errors);
         ValidateProfiles(options, errors);
         ValidateScripts(options, errors);
+        ValidateSchedules(options, errors);
 
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }
@@ -166,6 +167,42 @@ public sealed partial class SpecOpsOptionsValidator : IValidateOptions<SpecOpsOp
         }
 
         AddDuplicates("script id", options.Scripts.Select(s => s.Id), errors);
+    }
+
+    // Not the parameter values: a script and its schedule are saved separately, so while a parameter is being added
+    // they can disagree. The schedule editor checks them, and so does every run.
+    private static void ValidateSchedules(SpecOpsOptions options, List<string> errors)
+    {
+        var scripts = options.Scripts.Select(s => s.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var schedule in options.Schedules)
+        {
+            var label = $"Schedule {schedule.DisplayName}";
+            if (!ScriptIdRegex().IsMatch(schedule.Id))
+            {
+                errors.Add($"{label}: Id is required and may only contain letters, digits, -, _ and ..");
+            }
+
+            if (string.IsNullOrWhiteSpace(schedule.Name))
+            {
+                errors.Add($"{label}: Name is required.");
+            }
+
+            if (!scripts.Contains(schedule.ScriptId))
+            {
+                errors.Add($"{label}: runs script {schedule.ScriptId}, which doesnt exist.");
+            }
+
+            if (ScheduleDefinition.FindTimeZone(schedule.TimeZone) is null)
+            {
+                errors.Add($"{label}: unknown time zone {schedule.TimeZone}.");
+            }
+            else if (schedule.NextAfter(DateTimeOffset.UtcNow) is null)
+            {
+                errors.Add($"{label}: {schedule.Cron} isnt a cron expression thats ever due.");
+            }
+        }
+
+        AddDuplicates("schedule id", options.Schedules.Select(s => s.Id), errors);
     }
 
     private static void ValidateParameters(

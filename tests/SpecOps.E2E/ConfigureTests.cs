@@ -131,4 +131,35 @@ public sealed class ConfigureTests(SpecOpsApp app)
         await page.GotoInteractiveAsync("admin/config/history");
         await Expect(page.GetByRole(AriaRole.Cell, new() { Name = "Imported from specops.json" })).ToBeVisibleAsync();
     }
+
+    [Fact]
+    public async Task A_script_can_be_scheduled_and_run_now()
+    {
+        var page = await app.SignedInPageAsync();
+        await page.GotoInteractiveAsync("scripts/demo");
+        await app.WithDiagnosticsAsync(page, async () =>
+        {
+            await page.GetByRole(AriaRole.Link, new() { Name = "Schedule", Exact = true }).ClickAsync();
+            await Expect(page.GetByLabel("Script", new() { Exact = true })).ToHaveValueAsync("demo");
+            await page.GetByLabel("Schedule name").FillAsync("E2E weekly");
+            await page.GetByLabel("Repeats").SelectOptionAsync("Weekly");
+            await page.GetByLabel("Day of the week").SelectOptionAsync("Friday");
+            await page.GetByLabel("Time", new() { Exact = true }).FillAsync("18:30");
+            await Expect(page.GetByRole(AriaRole.Note)).ToContainTextAsync("18:30");
+            await page.GetByLabel("Delay (seconds)").FillAsync("0");
+
+            // The message is required, as when running it.
+            await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
+            await Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("Some parameters need attention");
+            await page.Locator("#param-Message").FillAsync("From a schedule");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
+
+            var row = page.GetByRole(AriaRole.Row).Filter(new() { HasText = "E2E weekly" });
+            await Expect(row).ToContainTextAsync("Every Friday at 18:30");
+            await row.GetByRole(AriaRole.Button, new() { Name = "Run E2E weekly now" }).ClickAsync();
+            await row.GetByText("Succeeded").Or(row.GetByText("Completed with errors")).ClickAsync();
+            await Expect(page.GetByText("Schedule: E2E weekly").First).ToBeVisibleAsync();
+            await Expect(page.GetByRole(AriaRole.Log)).ToContainTextAsync("From a schedule");
+        });
+    }
 }

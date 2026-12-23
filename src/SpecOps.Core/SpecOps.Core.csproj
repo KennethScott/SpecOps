@@ -1,7 +1,8 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <!-- Domain model, PowerShell execution engine, parameter validation and authorization. No ASP.NET dependency. -->
 
   <ItemGroup>
+    <PackageReference Include="Cronos" />
     <PackageReference Include="Microsoft.PowerShell.SDK" />
   </ItemGroup>
 

@@ -47,7 +47,16 @@ builder.Services.AddSingleton<ScriptFiles>();
 builder.Services.AddSingleton<LogFiles>();
 builder.Services.AddSingleton<UserAdmin>();
 builder.Services.AddSingleton<CredentialVault>();
+builder.Services.Configure<AlertSettings>(builder.Configuration.GetSection(AlertSettings.SectionName));
+
+// No request logging: a webhook's address is a secret.
+builder.Services.AddHttpClient(FailureAlerts.HttpClientName).RemoveAllLoggers();
+builder.Services.AddSingleton<FailureAlerts>();
+builder.Services.AddSingleton<Scheduler>();
 builder.Services.AddHostedService<ScriptRunnerLifetime>();
+
+// After the runner's: hosted services stop in reverse order, so nothing new starts while runs are being stopped.
+builder.Services.AddHostedService(services => services.GetRequiredService<Scheduler>());
 builder.Services.AddHostedService<RunHistoryCleanup>();
 
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();

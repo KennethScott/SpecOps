@@ -1,8 +1,6 @@
 @page "/scripts/{ScriptId}"
 @inject ScriptService Scripts
-@inject CredentialVault Vault
 @inject NavigationManager Navigation
-@implements IDisposable
 
 <PageTitle>@(_script?.Name ?? "Script") · SpecOps</PageTitle>
 
@@ -18,7 +16,13 @@
     <a href="" class="mb-2 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200">
         <Icon Name="chevron-left" Class="size-4" /> @(_category?.DisplayName ?? _script.CategoryId)
     </a>
-    <h1 class="text-2xl font-semibold tracking-tight">@_script.Name</h1>
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <h1 class="text-2xl font-semibold tracking-tight">@_script.Name</h1>
+        @if (Scripts.GetAccess(_user).IsAdmin)
+        {
+            <a href="admin/config/schedules/new?script=@_script.Id" class="btn-secondary"><Icon Name="clock" /> Schedule</a>
+        }
+    </div>
     @if (!string.IsNullOrEmpty(_script.Summary))
     {
         <p class="mt-1 max-w-3xl text-slate-600 dark:text-slate-400">@_script.Summary</p>
@@ -32,19 +36,7 @@
             <p class="text-sm text-slate-500 dark:text-slate-400">This script has no parameters.</p>
         }
 
-        @foreach (var parameter in _script.Parameters)
-        {
-            <ParameterField Definition="parameter"
-                            Value="@_values.GetValueOrDefault(parameter.Name)"
-                            ValueChanged="v => _values[parameter.Name] = v"
-                            Error="@_fieldErrors.GetValueOrDefault(parameter.Name)"
-                            Disabled="@(IsRunning || !RendererInfo.IsInteractive)"
-                            CredentialNames="_credentialNames"
-                            Choices="@_choices.GetValueOrDefault(parameter.Name)?.Options"
-                            ChoicesLoading="@(_choices.GetValueOrDefault(parameter.Name)?.Loading == true)"
-                            ChoicesError="@_choices.GetValueOrDefault(parameter.Name)?.Error"
-                            OnRefreshChoices="() => LoadChoices(parameter, refresh: true)" />
-        }
+        <ParameterForm @ref="_form" Script="_script" Errors="_fieldErrors" Disabled="IsRunning" LoadingChanged="StateHasChanged" />
 
         @if (_error is not null)
         {
@@ -53,7 +45,7 @@
 
         <div class="flex gap-2 border-t border-slate-200 pt-4 dark:border-slate-800">
             @* Fields and buttons are disabled while prerendered: until the circuit connects, input would be lost. *@
-            <button type="submit" class="btn-primary flex-1" disabled="@(IsRunning || ChoicesLoading || !_script.IsSupportedOnHost || !RendererInfo.IsInteractive)">
+            <button type="submit" class="btn-primary flex-1" disabled="@(IsRunning || _form?.IsLoading == true || !_script.IsSupportedOnHost || !RendererInfo.IsInteractive)">
                 <Icon Name="play" /> @(IsRunning ? "Running…" : "Run")
             </button>
             <button type="button" class="btn-secondary" @onclick="Reset" disabled="@IsRunning" title="Reset parameters">Reset</button>
@@ -79,11 +71,10 @@
     private ScriptDefinition? _script;
     private CategoryDefinition? _category;
     private ScriptRun? _run;
-    private Dictionary<string, string?> _values = new(StringComparer.OrdinalIgnoreCase);
+    private ParameterForm? _form;
     private IReadOnlyDictionary<string, string> _fieldErrors = new Dictionary<string, string>();
     private string? _error;
     private ClaimsPrincipal _user = new();
-    private Dictionary<string, string> _credentialNames = new(StringComparer.OrdinalIgnoreCase);
 
     [Parameter]
     public string ScriptId { get; set; } = "";
@@ -97,22 +88,7 @@
     [CascadingParameter]
     private Task<AuthenticationState> AuthState { get; set; } = default!;
 
-    /// <summary>A drop-down filled by a script: its choices once listed, and whether it's listing them now.</summary>
-    private sealed class ChoiceState
-    {
-        public IReadOnlyList<SelectOption>? Options { get; set; }
-
-        public bool Loading { get; set; }
-
-        public string? Error { get; set; }
-    }
-
-    private Dictionary<string, ChoiceState> _choices = new(StringComparer.OrdinalIgnoreCase);
-    private readonly CancellationTokenSource _disposed = new();
-
     private bool IsRunning => _run is { IsFinished: false };
-
-    private bool ChoicesLoading => _choices.Values.Any(c => c.Loading);
 
     protected override async Task OnParametersSetAsync()
     {
@@ -121,22 +97,8 @@
         {
             _script = Scripts.GetScript(_user, ScriptId);
             _category = _script is null ? null : Scripts.GetCategory(_script.CategoryId);
-            if (_script?.Parameters.Any(p => p.Type == ParameterType.Credential) == true)
-            {
-                _credentialNames = (await Vault.ListAsync()).ToDictionary(c => c.Id, c => c.Name, StringComparer.OrdinalIgnoreCase);
-            }
-
-            _choices = new(StringComparer.OrdinalIgnoreCase);
-            Reset();
-
-            // Not while prerendering: the interactive render that follows lists them, so they'd run twice.
-            if (RendererInfo.IsInteractive)
-            {
-                foreach (var parameter in _script?.Parameters.Where(p => p.HasDynamicChoices) ?? [])
-                {
-                    LoadChoices(parameter, refresh: false);
-                }
-            }
+            _fieldErrors = new Dictionary<string, string>();
+            _error = null;
         }
 
         // ?run=<id> re-attaches to a run (e.g. after a refresh).
@@ -148,93 +110,19 @@
 
     private void Reset()
     {
-        _values = new(StringComparer.OrdinalIgnoreCase);
-        foreach (var p in _script?.Parameters ?? [])
-        {
-            _values[p.Name] = p.HasDynamicChoices ? ListedDefault(p) : p.Default ?? p.Type switch
-            {
-                ParameterType.Range => (p.Min ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ParameterType.Credential when p.Options.Count == 1 => p.Options[0].Value,
-                _ => null,
-            };
-        }
-
+        _form?.Reset();
         _fieldErrors = new Dictionary<string, string>();
         _error = null;
     }
 
-    /// <summary>The parameter's Default (for a multi-select, those of its lines) that the script listed.</summary>
-    private string? ListedDefault(ScriptParameterDefinition p) => Listed(p, p.Default);
-
-    /// <summary>Of a form value, the choices the script listed (one per line for a multi-select).</summary>
-    private string? Listed(ScriptParameterDefinition p, string? value)
-    {
-        var options = _choices.GetValueOrDefault(p.Name)?.Options ?? [];
-        bool IsListed(string v) => options.Any(o => string.Equals(o.Value, v, StringComparison.Ordinal));
-        return p.Multiple
-            ? ScriptParameterDefinition.JoinValues(ScriptParameterDefinition.SplitValues(value).Where(IsListed))
-            : value is not null && IsListed(value) ? value : null;
-    }
-
-    /// <summary>Lists a drop-down's choices in the background; the field shows "Loading…" meanwhile.</summary>
-    private void LoadChoices(ScriptParameterDefinition parameter, bool refresh)
-    {
-        if (_script is not { } script)
-        {
-            return;
-        }
-
-        var state = _choices.GetValueOrDefault(parameter.Name) ?? (_choices[parameter.Name] = new ChoiceState());
-        state.Loading = true;
-        state.Error = null;
-        _ = ListAsync();
-
-        async Task ListAsync()
-        {
-            ChoiceListResult result;
-            try
-            {
-                result = await Scripts.ListChoicesAsync(_user, script.Id, parameter.Name, ClientIp, refresh, _disposed.Token);
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
-
-            // Moved on to another script meanwhile: this list isn't wanted any more.
-            if (!ReferenceEquals(_choices.GetValueOrDefault(parameter.Name), state))
-            {
-                return;
-            }
-
-            state.Loading = false;
-            state.Error = result.Error;
-            if (result.Succeeded)
-            {
-                state.Options = result.Options;
-            }
-
-            // Keep what's chosen if it's still listed; otherwise start from the default.
-            _values[parameter.Name] = Listed(parameter, _values.GetValueOrDefault(parameter.Name)) ?? ListedDefault(parameter);
-
-            await InvokeAsync(StateHasChanged);
-        }
-    }
-
-    public void Dispose()
-    {
-        _disposed.Cancel();
-        _disposed.Dispose();
-    }
-
     private async Task RunAsync()
     {
-        if (_script is null || IsRunning)
+        if (_script is null || _form is null || IsRunning)
         {
             return;
         }
 
-        var result = await Scripts.StartScriptAsync(_user, _script.Id, _values, ClientIp);
+        var result = await Scripts.StartScriptAsync(_user, _script.Id, _form.Values, ClientIp);
         _error = result.Error;
         _fieldErrors = result.FieldErrors;
         if (result.Run is { } run)

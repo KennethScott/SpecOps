@@ -1,0 +1,43 @@
+@* How a schedule's last run went, with a link to it. *@
+@using SpecOps.Data
+
+@if (State?.LastRunUtc is { } ran)
+{
+    var when = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(ran, DateTimeKind.Utc), Zone).ToString("g");
+    @if (State.LastRunId is { } runId)
+    {
+        <a href="runs/@runId" class="inline-flex flex-wrap items-center gap-2 hover:underline">
+            <RunStatusBadge Status="Status" /> <span class="tabular-nums text-slate-600 dark:text-slate-400">@when</span>
+        </a>
+    }
+    else
+    {
+        <span class="badge bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300">Couldn't start</span>
+        <span class="tabular-nums text-slate-600 dark:text-slate-400">@when</span>
+    }
+}
+else
+{
+    <span class="text-slate-500 dark:text-slate-400">Not yet</span>
+}
+@if (State?.LastProblem is { } problem)
+{
+    <div class="mt-1 text-xs text-rose-600 dark:text-rose-400">@problem</div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public ScheduleState? State { get; set; }
+
+    [Parameter]
+    public bool Active { get; set; }
+
+    [Parameter]
+    public TimeZoneInfo Zone { get; set; } = TimeZoneInfo.Local;
+
+    // Still "Running" in the database, but nothing is: SpecOps stopped in the middle of it.
+    private RunStatus Status =>
+        Enum.TryParse<RunStatus>(State?.LastStatus, out var status) && (status != RunStatus.Running || Active)
+            ? status
+            : RunStatus.Interrupted;
+}

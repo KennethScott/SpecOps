@@ -15,12 +15,12 @@ partial class SpecOpsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261126231924_Credentials";
+    public override string LastMigrationId => "20261223030817_ScheduleStates";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
-        modelBuilder.HasAnnotation("ProductVersion", "11.0.0");
+        modelBuilder.HasAnnotation("ProductVersion", "11.0.1");
 
         modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole", b =>
             {
@@ -302,6 +302,34 @@ partial class SpecOpsDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("UserId", "QueuedAtUtc");
 
                 b.ToTable("Runs");
+            });
+
+        modelBuilder.Entity("SpecOps.Data.ScheduleState", b =>
+            {
+                b.Property<string>("ScheduleId")
+                    .HasMaxLength(128)
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTime>("HandledUtc")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("LastProblem")
+                    .HasMaxLength(1024)
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid?>("LastRunId")
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTime?>("LastRunUtc")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("LastStatus")
+                    .HasMaxLength(32)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("ScheduleId");
+
+                b.ToTable("ScheduleStates");
             });
 
         modelBuilder.Entity("SpecOps.Data.SpecOpsUser", b =>

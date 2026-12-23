@@ -6,8 +6,8 @@ using SpecOps.Core.Security;
 namespace SpecOps.Core.Configuration;
 
 /// <summary>
-/// Everything admins manage in the app: categories, policies, runspace profiles, scripts and runner settings. Stored in the database
-/// as versioned JSON snapshots; the same shape as the "SpecOps" section of specops.json, so files import and export.
+/// Everything admins manage in the app: categories, policies, runspace profiles, scripts, schedules and runner settings. Stored in
+/// the database as versioned JSON snapshots; the same shape as the "SpecOps" section of specops.json, so files import and export.
 /// </summary>
 public sealed class CatalogDocument
 {
@@ -29,6 +29,8 @@ public sealed class CatalogDocument
 
     public IList<ScriptDefinition> Scripts { get; init; } = [];
 
+    public IList<ScheduleDefinition> Schedules { get; init; } = [];
+
     /// <summary>
     /// Runner settings. Null in catalogs saved before they moved into the database: specops.json's are used until an
     /// admin saves them.
@@ -47,6 +49,7 @@ public sealed class CatalogDocument
             Policies = [.. options.Policies],
             RunspaceProfiles = [.. options.RunspaceProfiles],
             Scripts = [.. options.Scripts],
+            Schedules = [.. options.Schedules],
             Runner = options.Runner,
         }.Clone();
     }
@@ -60,6 +63,7 @@ public sealed class CatalogDocument
         Replace(options.Policies, copy.Policies);
         Replace(options.RunspaceProfiles, copy.RunspaceProfiles);
         Replace(options.Scripts, copy.Scripts);
+        Replace(options.Schedules, copy.Schedules);
         if (copy.Runner is not null)
         {
             options.Runner = copy.Runner;

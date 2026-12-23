@@ -24,6 +24,7 @@ public static class AuditActions
     public const string RunCancelled = "run.cancelled";
     public const string RunDeleted = "run.deleted";
     public const string RunsCleared = "runs.cleared";
+    public const string ScheduleRunNow = "schedule.run-now";
     public const string ConfigChanged = "config.changed";
     public const string ScriptFileCreated = "script-file.created";
     public const string ScriptFileSaved = "script-file.saved";

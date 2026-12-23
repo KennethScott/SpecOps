@@ -1,0 +1,281 @@
+@page "/admin/config/schedules/new"
+@page "/admin/config/schedules/{ScheduleId}"
+@attribute [Authorize(Policy = AuthenticationSetup.AdminPolicy)]
+@using SpecOps.Core.Configuration
+@using SpecOps.Core.Validation
+@inject CatalogAdmin Admin
+@inject NavigationManager Navigation
+
+<PageTitle>@(_isNew ? "New schedule" : _schedule?.DisplayName ?? "Schedule") · Configure · SpecOps</PageTitle>
+
+<ConfigPage Title="@(_isNew ? "New schedule" : _schedule?.DisplayName ?? "Schedule")" Errors="_errors">
+    <Actions>
+        @if (_schedule is not null)
+        {
+            <a href="admin/config/schedules" class="btn-secondary">Cancel</a>
+            <button type="button" class="btn-primary" @onclick="SaveAsync" disabled="@(_busy || _form?.IsLoading == true)"><Icon Name="save" /> Save</button>
+        }
+    </Actions>
+    <ChildContent>
+        @if (_schedule is null)
+        {
+            <EmptyState Title="Schedule not found" Icon="clock">It may have been deleted. <a href="admin/config/schedules" class="underline">Back to schedules</a></EmptyState>
+            return;
+        }
+
+        <div class="grid gap-6 lg:grid-cols-2">
+            <section class="card grid content-start gap-4 p-5">
+                <h2 class="font-semibold">When</h2>
+                <Field Label="Name"><input class="input" @bind="_schedule.Name" placeholder="Nightly report" aria-label="Schedule name" /></Field>
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <Field Label="Repeats">
+                        <select class="input" @bind="_repeat" aria-label="Repeats">
+                            <option value="@ScheduleRepeat.Hourly">Every hour</option>
+                            <option value="@ScheduleRepeat.Daily">Every day</option>
+                            <option value="@ScheduleRepeat.Weekdays">Monday to Friday</option>
+                            <option value="@ScheduleRepeat.Weekly">Every week</option>
+                            <option value="@ScheduleRepeat.Monthly">Every month</option>
+                            <option value="@ScheduleRepeat.Custom">Custom (cron)</option>
+                        </select>
+                    </Field>
+                    @if (_repeat == ScheduleRepeat.Hourly)
+                    {
+                        <Field Label="Minutes past the hour"><input type="number" min="0" max="59" class="input" @bind="_minute" aria-label="Minutes past the hour" /></Field>
+                    }
+                    else if (_repeat != ScheduleRepeat.Custom)
+                    {
+                        <Field Label="At"><input type="time" class="input" @bind="_time" aria-label="Time" /></Field>
+                    }
+                    @if (_repeat == ScheduleRepeat.Weekly)
+                    {
+                        <Field Label="On">
+                            <select class="input" @bind="_day" aria-label="Day of the week">
+                                @foreach (var day in Enum.GetValues<DayOfWeek>())
+                                {
+                                    <option value="@day">@day</option>
+                                }
+                            </select>
+                        </Field>
+                    }
+                    else if (_repeat == ScheduleRepeat.Monthly)
+                    {
+                        <Field Label="Day of the month" Help="@(_dayOfMonth > 28 ? "Months without this day are skipped." : null)">
+                            <input type="number" min="1" max="31" class="input" @bind="_dayOfMonth" aria-label="Day of the month" />
+                        </Field>
+                    }
+                    else if (_repeat == ScheduleRepeat.Custom)
+                    {
+                        <Field Label="Cron expression" Help="Minute, hour, day of month, month, day of week.">
+                            <input class="input font-mono" @bind="_cron" @bind:event="oninput" placeholder="*/15 8-17 * * 1-5" aria-label="Cron expression" />
+                        </Field>
+                    }
+                </div>
+                <div class="grid gap-1.5">
+                    <label for="time-zone" class="text-sm font-medium">Time zone</label>
+                    <Combobox Id="time-zone" Options="TimeZones" Values="@(string.IsNullOrEmpty(_schedule.TimeZone) ? [] : [_schedule.TimeZone])"
+                              ValuesChanged="v => _schedule.TimeZone = v.FirstOrDefault()" Placeholder="@($"Server time ({LocalZone})")" />
+                </div>
+                <div class="text-sm" role="note" aria-label="Next runs">
+                    @if (Upcoming() is { Count: > 0 } upcoming)
+                    {
+                        <p class="font-medium">Next runs</p>
+                        <ul class="mt-1 tabular-nums text-slate-600 dark:text-slate-400">
+                            @foreach (var time in upcoming)
+                            {
+                                <li>@time.ToString("ddd d MMM yyyy, HH:mm")</li>
+                            }
+                        </ul>
+                    }
+                    else
+                    {
+                        <p class="text-rose-600 dark:text-rose-400">That's never due. Check the cron expression.</p>
+                    }
+                </div>
+                <div class="grid gap-3 border-t border-slate-200 pt-4 text-sm dark:border-slate-800">
+                    <label class="flex items-center gap-2"><input type="checkbox" class="size-4 accent-brand-600" @bind="_schedule.Enabled" /> On</label>
+                    <label class="flex items-center gap-2"><input type="checkbox" class="size-4 accent-brand-600" @bind="_schedule.AlertOnFailure" /> Send an alert when it fails</label>
+                    <label class="flex items-center gap-2"><input type="checkbox" class="size-4 accent-brand-600" @bind="_schedule.RunIfMissed" /> If SpecOps was stopped at the time, run once when it starts</label>
+                </div>
+            </section>
+
+            <section class="card grid content-start gap-4 p-5">
+                <h2 class="font-semibold">What</h2>
+                <Field Label="Script">
+                    <select class="input" value="@_schedule.ScriptId" @onchange="ChooseScript" aria-label="Script">
+                        <option value="">Select…</option>
+                        @foreach (var script in _doc.Scripts.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase))
+                        {
+                            <option value="@script.Id">@script.Name</option>
+                        }
+                    </select>
+                </Field>
+                @if (_script is not null)
+                {
+                    <ParameterForm @ref="_form" @key="_script.Id" Script="_script" InitialValues="_initialValues" Errors="_fieldErrors" LoadingChanged="StateHasChanged" />
+                    @if (_script.Parameters.Any(p => p.IsSensitive))
+                    {
+                        <p class="text-xs text-slate-500 dark:text-slate-400">Passwords and other sensitive values can't be saved in a schedule. Have the script take a stored credential instead.</p>
+                    }
+                }
+            </section>
+        </div>
+    </ChildContent>
+</ConfigPage>
+
+@code {
+    private static readonly string LocalZone = Iana(TimeZoneInfo.Local.Id);
+
+    // IANA names everywhere, so an exported schedule means the same on Windows and Linux.
+    private static readonly IReadOnlyList<SelectOption> TimeZones =
+    [
+        .. TimeZoneInfo.GetSystemTimeZones().Select(z => Iana(z.Id)).Append(LocalZone).Append("UTC")
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(id => new SelectOption { Value = id }),
+    ];
+
+    private CatalogDocument _doc = new();
+    private ScheduleDefinition? _schedule;
+    private ScriptDefinition? _script;
+    private ParameterForm? _form;
+    private IEnumerable<KeyValuePair<string, string?>>? _initialValues;
+    private IReadOnlyDictionary<string, string> _fieldErrors = new Dictionary<string, string>();
+    private IReadOnlyList<string> _errors = [];
+    private bool _isNew;
+    private bool _busy;
+
+    private ScheduleRepeat _repeat;
+    private TimeOnly _time;
+    private int _minute;
+    private DayOfWeek _day;
+    private int _dayOfMonth;
+    private string _cron = "";
+
+    [Parameter]
+    public string? ScheduleId { get; set; }
+
+    /// <summary>Preselects a script (the Schedule button on its page).</summary>
+    [SupplyParameterFromQuery(Name = "script")]
+    public string? ScriptId { get; set; }
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    protected override void OnInitialized()
+    {
+        _doc = Admin.Load().Document;
+        _isNew = ScheduleId is null;
+        _schedule = _isNew
+            ? new ScheduleDefinition { Id = Guid.NewGuid().ToString("N")[..12], ScriptId = ScriptId ?? "", TimeZone = LocalZone }
+            : _doc.Schedules.FirstOrDefault(s => string.Equals(s.Id, ScheduleId, StringComparison.OrdinalIgnoreCase));
+        if (_schedule is null)
+        {
+            return;
+        }
+
+        _script = FindScript(_schedule.ScriptId);
+        if (_isNew)
+        {
+            _schedule.Name = _script?.Name ?? "";
+        }
+        else
+        {
+            _initialValues = _schedule.Parameters;
+        }
+
+        var timing = _isNew ? ScheduleTiming.Default : ScheduleTiming.FromCron(_schedule.Cron);
+        (_repeat, _time, _day, _dayOfMonth, _cron) = timing;
+        _minute = _time.Minute;
+    }
+
+    private static string Iana(string id) => TimeZoneInfo.TryConvertWindowsIdToIanaId(id, out var iana) ? iana : id;
+
+    private ScriptDefinition? FindScript(string? id) =>
+        _doc.Scripts.FirstOrDefault(s => string.Equals(s.Id, id, StringComparison.OrdinalIgnoreCase));
+
+    private void ChooseScript(ChangeEventArgs e)
+    {
+        _script = FindScript(e.Value?.ToString());
+        _schedule!.ScriptId = _script?.Id ?? "";
+        _initialValues = null;
+        _fieldErrors = new Dictionary<string, string>();
+        if (string.IsNullOrWhiteSpace(_schedule.Name))
+        {
+            _schedule.Name = _script?.Name ?? "";
+        }
+    }
+
+    private string Cron() =>
+        new ScheduleTiming(
+            _repeat,
+            _repeat == ScheduleRepeat.Hourly ? new TimeOnly(0, Math.Clamp(_minute, 0, 59)) : _time,
+            _day,
+            Math.Clamp(_dayOfMonth, 1, 31),
+            _cron
+        ).ToCron();
+
+    private List<DateTimeOffset> Upcoming()
+    {
+        var preview = new ScheduleDefinition { Cron = Cron(), TimeZone = _schedule!.TimeZone };
+        var zone = ScheduleDefinition.FindTimeZone(preview.TimeZone) ?? TimeZoneInfo.Local;
+        var times = new List<DateTimeOffset>();
+        var after = DateTimeOffset.UtcNow;
+        while (times.Count < 5 && preview.NextAfter(after) is { } next)
+        {
+            times.Add(TimeZoneInfo.ConvertTime(next, zone));
+            after = next;
+        }
+
+        return times;
+    }
+
+    private async Task SaveAsync()
+    {
+        var saved = new ScheduleDefinition
+        {
+            Id = _schedule!.Id,
+            Name = _schedule.Name.Trim(),
+            ScriptId = _schedule.ScriptId,
+            Cron = Cron(),
+            TimeZone = _schedule.TimeZone,
+            Enabled = _schedule.Enabled,
+            RunIfMissed = _schedule.RunIfMissed,
+            AlertOnFailure = _schedule.AlertOnFailure,
+        };
+        if (_script is not null && _form is not null)
+        {
+            foreach (var (name, value) in _form.Values.Where(v => !string.IsNullOrWhiteSpace(v.Value)))
+            {
+                saved.Parameters[name] = value;
+            }
+
+            _fieldErrors = saved.ParameterErrors(_script);
+            if (_fieldErrors.Count > 0)
+            {
+                _errors = ["Some parameters need attention."];
+                return;
+            }
+        }
+
+        _busy = true;
+        var result = await Admin.ChangeAsync(
+            (await AuthState).User,
+            $"{(_isNew ? "Added" : "Updated")} schedule '{saved.DisplayName}'",
+            doc =>
+            {
+                var index = doc.Schedules.ToList().FindIndex(s => string.Equals(s.Id, saved.Id, StringComparison.OrdinalIgnoreCase));
+                if (index < 0)
+                {
+                    doc.Schedules.Add(saved);
+                }
+                else
+                {
+                    doc.Schedules[index] = saved;
+                }
+            });
+        _busy = false;
+        _errors = result.Errors;
+        if (result.Succeeded)
+        {
+            Navigation.NavigateTo("admin/config/schedules");
+        }
+    }
+}

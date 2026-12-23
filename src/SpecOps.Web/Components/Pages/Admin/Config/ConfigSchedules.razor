@@ -1,0 +1,187 @@
+@page "/admin/config/schedules"
+@attribute [Authorize(Policy = AuthenticationSetup.AdminPolicy)]
+@implements IDisposable
+@using SpecOps.Core.Configuration
+@using SpecOps.Data
+@inject CatalogAdmin Admin
+@inject Scheduler Scheduler
+@inject FailureAlerts Alerts
+
+<PageTitle>Schedules · Configure · SpecOps</PageTitle>
+
+<ConfigPage Title="Configure" Description="Scripts that run by themselves at set times, while SpecOps is running." Errors="_errors" Message="@_message">
+    <Actions>
+        @if (Alerts.IsConfigured)
+        {
+            <button type="button" class="btn-secondary" @onclick="TestAlertAsync" disabled="@_busy">Send a test alert</button>
+        }
+        <a href="admin/config/schedules/new" class="btn-primary"><Icon Name="plus" /> New schedule</a>
+    </Actions>
+    <ChildContent>
+        @if (_doc.Schedules.Count == 0)
+        {
+            <EmptyState Title="No schedules yet" Icon="clock">Add one here, or use the Schedule button on a script's page.</EmptyState>
+        }
+        else
+        {
+            @if (!Alerts.IsConfigured && _doc.Schedules.Any(s => s.AlertOnFailure))
+            {
+                <p class="mb-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
+                    <Icon Name="alert" Class="size-4 shrink-0" />
+                    Nobody is told when a schedule fails: add a webhook or email under Alerts in this server's settings (see the README).
+                </p>
+            }
+            <div class="card overflow-x-auto">
+                <table class="w-full text-left text-sm">
+                    <thead class="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                        <tr>
+                            <th class="px-4 py-3 font-medium">Schedule</th>
+                            <th class="px-4 py-3 font-medium">When</th>
+                            <th class="px-4 py-3 font-medium">Next run</th>
+                            <th class="px-4 py-3 font-medium">Last run</th>
+                            <th class="px-4 py-3"><span class="sr-only">Actions</span></th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+                        @foreach (var schedule in _doc.Schedules.OrderBy(s => s.DisplayName, StringComparer.CurrentCultureIgnoreCase))
+                        {
+                            var zone = ScheduleDefinition.FindTimeZone(schedule.TimeZone) ?? TimeZoneInfo.Local;
+                            var state = _states.GetValueOrDefault(schedule.Id);
+                            <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                                <td class="px-4 py-3">
+                                    <a href="admin/config/schedules/@schedule.Id" class="font-medium hover:text-brand-700 dark:hover:text-brand-500">@schedule.DisplayName</a>
+                                    <div class="text-xs text-slate-500 dark:text-slate-400">@ScriptName(schedule.ScriptId)</div>
+                                </td>
+                                <td class="px-4 py-3 text-slate-600 dark:text-slate-400">
+                                    @ScheduleTiming.FromCron(schedule.Cron).Describe()
+                                    <div class="text-xs">@(string.IsNullOrEmpty(schedule.TimeZone) ? "Server time" : schedule.TimeZone)</div>
+                                </td>
+                                <td class="whitespace-nowrap px-4 py-3 tabular-nums text-slate-600 dark:text-slate-400">
+                                    @(!schedule.Enabled ? "Off" : schedule.NextAfter(DateTimeOffset.UtcNow) is { } next ? TimeZoneInfo.ConvertTime(next, zone).ToString("g") : "Never")
+                                </td>
+                                <td class="px-4 py-3">
+                                    <LastRun State="state" Active="Scheduler.IsActive(schedule.Id)" Zone="zone" />
+                                </td>
+                                <td class="whitespace-nowrap px-4 py-3 text-right">
+                                    @if (_confirmDelete == schedule.Id)
+                                    {
+                                        <span class="mr-2 text-xs text-slate-500">Delete @schedule.DisplayName?</span>
+                                        <button type="button" class="btn-danger py-1" @onclick="() => DeleteAsync(schedule)" disabled="@_busy">Delete</button>
+                                        <button type="button" class="btn-ghost py-1" @onclick="() => _confirmDelete = null">Keep</button>
+                                    }
+                                    else
+                                    {
+                                        <button type="button" class="btn-ghost py-1" title="Run now" @onclick="() => RunNowAsync(schedule)" disabled="@(_busy || Scheduler.IsActive(schedule.Id))">
+                                            <Icon Name="play" /><span class="sr-only">Run @schedule.DisplayName now</span>
+                                        </button>
+                                        <a href="admin/config/schedules/@schedule.Id" class="btn-ghost py-1" title="Edit"><Icon Name="pencil" /><span class="sr-only">Edit @schedule.DisplayName</span></a>
+                                        <button type="button" class="btn-ghost py-1" title="Delete" @onclick="() => _confirmDelete = schedule.Id">
+                                            <Icon Name="trash" /><span class="sr-only">Delete @schedule.DisplayName</span>
+                                        </button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </ChildContent>
+</ConfigPage>
+
+@code {
+    private readonly CancellationTokenSource _disposed = new();
+    private CatalogDocument _doc = new();
+    private IReadOnlyDictionary<string, ScheduleState> _states = new Dictionary<string, ScheduleState>();
+    private IReadOnlyList<string> _errors = [];
+    private string? _message;
+    private string? _confirmDelete;
+    private bool _busy;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _ = RefreshAsync();
+        }
+    }
+
+    /// <summary>Keeps the last and next runs up to date while the page is open.</summary>
+    private async Task RefreshAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(3));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_disposed.Token))
+            {
+                await InvokeAsync(async () =>
+                {
+                    await LoadAsync();
+                    StateHasChanged();
+                });
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Left the page.
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _doc = Admin.Load().Document;
+        _states = await Scheduler.GetStatesAsync();
+    }
+
+    private string ScriptName(string id) =>
+        _doc.Scripts.FirstOrDefault(s => string.Equals(s.Id, id, StringComparison.OrdinalIgnoreCase))?.Name ?? id;
+
+    private async Task RunNowAsync(ScheduleDefinition schedule)
+    {
+        _busy = true;
+        var problem = await Scheduler.RunNowAsync((await AuthState).User, schedule.Id);
+        _busy = false;
+        _errors = [];
+        _message = problem is null ? $"Started {schedule.DisplayName}." : $"{schedule.DisplayName} didn't start: {problem}";
+        await LoadAsync();
+    }
+
+    private async Task TestAlertAsync()
+    {
+        _busy = true;
+        var problem = await Alerts.SendAsync(new FailureAlert("Test alert", "Alerts about failed schedules will arrive here.", null));
+        _busy = false;
+        _message = problem ?? "Test alert sent.";
+    }
+
+    private async Task DeleteAsync(ScheduleDefinition schedule)
+    {
+        _busy = true;
+        var result = await Admin.ChangeAsync(
+            (await AuthState).User,
+            $"Deleted schedule '{schedule.DisplayName}'",
+            doc =>
+            {
+                if (doc.Schedules.FirstOrDefault(s => string.Equals(s.Id, schedule.Id, StringComparison.OrdinalIgnoreCase)) is { } existing)
+                {
+                    doc.Schedules.Remove(existing);
+                }
+            });
+        _busy = false;
+        _confirmDelete = null;
+        _errors = result.Errors;
+        _message = result.Succeeded ? $"Deleted {schedule.DisplayName}." : null;
+        await LoadAsync();
+    }
+
+    public void Dispose()
+    {
+        _disposed.Cancel();
+        _disposed.Dispose();
+    }
+}
