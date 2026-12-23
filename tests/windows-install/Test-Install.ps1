@@ -42,14 +42,15 @@ Export-Certificate -Cert $certificate -FilePath $file | Out-Null
 Import-Certificate $file -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
 Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`n127.0.0.1 specops.test"
 
-# A local account to sign in with.
+# The browser signs in as whoever is logged on, without a password. curl needs an account with one.
+$admin = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $account = "$env:COMPUTERNAME\specops-tester"
 $password = "Aa1!$([guid]::NewGuid().ToString('N').Substring(0, 16))"
 New-LocalUser specops-tester -Password (ConvertTo-SecureString $password -AsPlainText -Force) | Out-Null
 
 try {
     # --- Install ---
-    Invoke-Script Install-SpecOps.ps1 @('-HostName', 'specops.test', '-Port', '8443', '-WindowsAdmin', $account)
+    Invoke-Script Install-SpecOps.ps1 @('-HostName', 'specops.test', '-Port', '8443', '-WindowsAdmin', $admin)
     Assert-Healthy
     $service = Get-CimInstance Win32_Service -Filter "Name = 'SpecOps'"
     Assert-That ($service.StartName -eq 'NT SERVICE\SpecOps') 'the service has its own low-privilege account'
@@ -72,7 +73,7 @@ try {
     $settings | ConvertTo-Json -Depth 10 | Set-Content "$data\settings.json"
     Restart-Service SpecOps
     Start-Sleep -Seconds 5
-    dotnet run "$PSScriptRoot/SignInWithWindows.cs" -- https://localhost:8443 $account $password
+    dotnet run "$PSScriptRoot/SignInWithWindows.cs" -- https://localhost:8443 $admin
     Assert-That ($LASTEXITCODE -eq 0) 'the -WindowsAdmin account can sign in with Windows, as an administrator'
 
     # --- Run a script, as the installed service. Dev sign-in needs the Development environment. ---

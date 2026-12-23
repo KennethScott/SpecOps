@@ -2,8 +2,8 @@
 #:property PublishAot=false
 #:property JsonSerializerIsReflectionEnabledByDefault=true
 
-// Signs in to an installed SpecOps with a Windows account, in a browser, and opens an administrators' page.
-// Usage: dotnet run SignInWithWindows.cs -- <address> <account> <password>
+// Signs in to an installed SpecOps as the logged-on Windows account, in a browser, and opens an administrators' page.
+// Usage: dotnet run SignInWithWindows.cs -- <address> <account>
 using Microsoft.Playwright;
 
 if (Microsoft.Playwright.Program.Main(["install", "chromium"]) != 0)
@@ -19,7 +19,6 @@ await using var context = await browser.NewContextAsync(
     {
         // The certificate is for another name: see Test-Install.ps1.
         IgnoreHTTPSErrors = true,
-        HttpCredentials = new() { Username = args[1], Password = args[2] },
     }
 );
 var page = await context.NewPageAsync();
