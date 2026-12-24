@@ -131,6 +131,103 @@ public sealed class RunHistoryTests : IDisposable
     }
 
     [Fact]
+    public async Task Runs_can_be_filtered_and_failures_counted()
+    {
+        var now = DateTime.UtcNow;
+        RunRecord Run(string name, string? userId, string userName, RunStatus status, int daysAgo)
+        {
+            var record = Record(userId!, now.AddDays(-daysAgo).AddMinutes(-1), status);
+            record.UserName = userName;
+            record.ScriptId = name;
+            record.ScriptName = name;
+            return record;
+        }
+
+        var api = Run("unlock", "api-key:1", "API: ServiceNow", RunStatus.Succeeded, 0);
+        api.RequestedBy = "Bob Jones";
+        api.Reference = "INC100%";
+        await AddAsync(
+            Run("report", "schedule:nightly", "Schedule: Nightly", RunStatus.Failed, 0),
+            Run("report", "schedule:other", "Schedule: Other", RunStatus.CompletedWithErrors, 3),
+            // Stored before schedules had an id.
+            Run("report", null, "Schedule: Nightly", RunStatus.TimedOut, 10),
+            Run("unlock", "ann", "Ann Lee", RunStatus.Interrupted, 0),
+            Run("info", "ann", "Ann Lee", RunStatus.Cancelled, 0),
+            Run("info", "ann", "Ann Lee", RunStatus.Running, 0),
+            api
+        );
+        using var runner = new ScriptRunner(_options, NullLogger<ScriptRunner>.Instance, history: _history);
+        var service = Service(runner);
+        var admin = User("admin-1", SpecOpsAuthorizer.AdminRole);
+        async Task<int> CountAsync(RunFilter filter, ClaimsPrincipal? user = null) =>
+            (await service.GetRunsAsync(user ?? admin, 50, filter)).Count;
+
+        Assert.Equal(7, await CountAsync(new()));
+        Assert.Equal(4, await CountAsync(new() { Outcome = RunOutcome.Failed }));
+        Assert.Equal(1, await CountAsync(new() { Outcome = RunOutcome.Active }));
+        Assert.Equal(1, await CountAsync(new() { Outcome = RunOutcome.Succeeded }));
+        Assert.Equal(1, await CountAsync(new() { Outcome = RunOutcome.Cancelled }));
+        Assert.Equal(2, await CountAsync(new() { ScriptId = "info" }));
+        Assert.Equal(6, await CountAsync(new() { Since = DateTimeOffset.UtcNow.AddDays(-7) }));
+        Assert.Equal(3, await CountAsync(new() { Source = RunSource.Schedule }));
+        Assert.Equal(3, await CountAsync(new() { Source = RunSource.Person }));
+        Assert.Equal(1, await CountAsync(new() { Source = RunSource.Api }));
+        Assert.Equal(2, await CountAsync(new() { ScheduleId = "nightly", ScheduleName = "Nightly" }));
+        Assert.Equal(1, await CountAsync(new() { ScheduleId = "nightly", ScheduleName = "Renamed" }));
+        Assert.Equal(3, await CountAsync(new() { Who = " ann " }));
+        Assert.Equal(1, await CountAsync(new() { Who = "jones" }));
+        Assert.Equal(1, await CountAsync(new() { Who = "inc100%" }));
+        Assert.Equal(0, await CountAsync(new() { Who = "%x" }));
+        Assert.Equal(1, await CountAsync(new() { Outcome = RunOutcome.Failed, ScriptId = "unlock" }));
+        Assert.Equal(2, await service.CountFailedAsync(admin, DateTimeOffset.UtcNow.AddDays(-1)));
+
+        // A filter never shows someone else's runs.
+        var ann = User("ann");
+        Assert.Equal(3, await CountAsync(new(), ann));
+        Assert.Equal(0, await CountAsync(new() { Source = RunSource.Schedule }, ann));
+        Assert.Equal(0, await CountAsync(new() { ScheduleId = "nightly", ScheduleName = "Nightly" }, ann));
+        Assert.Equal(1, await service.CountFailedAsync(ann, DateTimeOffset.UtcNow.AddDays(-1)));
+        Assert.Equal(["info", "unlock"], (await service.GetRunScriptsAsync(ann)).Select(s => s.Id));
+        Assert.Equal(["info", "report", "unlock"], (await service.GetRunScriptsAsync(admin)).Select(s => s.Id));
+    }
+
+    [Fact]
+    public async Task Filters_use_a_live_runs_current_status()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var runner = new ScriptRunner(_options, NullLogger<ScriptRunner>.Instance, history: _history);
+        var service = Service(runner);
+        var user = User("user-1");
+        var run = runner.Start(
+            new ScriptRunRequest
+            {
+                ScriptId = "slow",
+                ScriptName = "Slow",
+                Code = "Start-Sleep 60",
+                UserName = "User",
+                UserId = "user-1",
+            }
+        );
+        var active = new RunFilter { Outcome = RunOutcome.Active };
+        var cancelled = new RunFilter { Outcome = RunOutcome.Cancelled };
+
+        Assert.Equal(1, service.CountActiveRuns(user));
+        Assert.Equal(0, service.CountActiveRuns(User("user-2")));
+        Assert.Equal(run.Id, Assert.Single(await service.GetRunsAsync(user, 10, active)).Id);
+        Assert.Empty(await service.GetRunsAsync(user, 10, cancelled));
+
+        Assert.True(await service.CancelAsync(user, run.Id));
+        await foreach (var _ in run.WatchAsync(ct))
+        {
+            // Only waiting for the end.
+        }
+
+        Assert.Empty(await service.GetRunsAsync(user, 10, active));
+        Assert.Equal(run.Id, Assert.Single(await service.GetRunsAsync(user, 10, cancelled)).Id);
+        Assert.Equal(0, service.CountActiveRuns(user));
+    }
+
+    [Fact]
     public async Task Admins_can_delete_a_finished_run_but_not_an_active_one()
     {
         var finished = Record("user-1", DateTime.UtcNow.AddMinutes(-2));

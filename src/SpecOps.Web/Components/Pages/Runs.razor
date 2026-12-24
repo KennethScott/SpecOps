@@ -1,6 +1,8 @@
 @page "/runs"
 @implements IDisposable
+@using System.Globalization
 @inject ScriptService Scripts
+@inject NavigationManager Navigation
 @inject Microsoft.Extensions.Options.IOptionsMonitor<SpecOps.Core.Configuration.SpecOpsOptions> Options
 
 <PageTitle>Runs · SpecOps</PageTitle>
@@ -51,7 +53,66 @@
     <p class="mb-4 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" role="status">@_message</p>
 }
 
-@if (_runs.Count == 0)
+<div class="mb-4 flex flex-wrap gap-2 text-sm" aria-label="Summary" role="group">
+    <a href="runs?status=active" class="btn-secondary py-1.5">
+        <span class="@($"size-2 rounded-full {(_active > 0 ? "animate-pulse bg-sky-500" : "bg-slate-300 dark:bg-slate-600")}")"></span>
+        @_active running
+    </a>
+    <a href="runs?status=failed&since=1" class="btn-secondary py-1.5">
+        <span class="@($"size-2 rounded-full {(_failed > 0 ? "bg-rose-500" : "bg-slate-300 dark:bg-slate-600")}")"></span>
+        @_failed failed in the last 24 hours
+    </a>
+</div>
+
+<div class="mb-4 flex flex-wrap items-center gap-2">
+    <select class="input w-auto py-1.5" aria-label="Status" value="@(Status ?? "")" @onchange="@(e => Set("status", e))" disabled="@(!RendererInfo.IsInteractive)">
+        <option value="">Any status</option>
+        <option value="active">Running</option>
+        <option value="failed">Failed or with errors</option>
+        <option value="succeeded">Succeeded</option>
+        <option value="cancelled">Cancelled</option>
+    </select>
+    <select class="input w-auto max-w-60 py-1.5" aria-label="Script" value="@(ScriptId ?? "")" @onchange="@(e => Set("script", e))" disabled="@(!RendererInfo.IsInteractive)">
+        <option value="">All scripts</option>
+        @foreach (var script in _scripts)
+        {
+            <option value="@script.Id">@script.Name</option>
+        }
+    </select>
+    <select class="input w-auto py-1.5" aria-label="When" value="@(Days?.ToString(CultureInfo.InvariantCulture) ?? "")" @onchange="@(e => Set("since", e))" disabled="@(!RendererInfo.IsInteractive)">
+        <option value="">Any time</option>
+        <option value="1">Last 24 hours</option>
+        <option value="7">Last 7 days</option>
+        <option value="30">Last 30 days</option>
+    </select>
+    @if (_isAdmin)
+    {
+        <select class="input w-auto py-1.5" aria-label="Started by" value="@(Source ?? "")" @onchange="@(e => Set("source", e))" disabled="@(!RendererInfo.IsInteractive)">
+            <option value="">Started any way</option>
+            <option value="person">By a person</option>
+            <option value="schedule">By a schedule</option>
+            <option value="api">Through the API</option>
+        </select>
+        <div class="relative w-56">
+            <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400"><Icon Name="search" /></span>
+            <input type="search" class="input py-1.5 pl-9" placeholder="Person or ticket…" aria-label="Person or ticket" @bind="_who" @bind:event="oninput" @bind:after="FilterChangedAsync" disabled="@(!RendererInfo.IsInteractive)" />
+        </div>
+    }
+    @if (IsFiltered)
+    {
+        @if (_isAdmin && !string.IsNullOrEmpty(ScheduleId))
+        {
+            <span class="badge bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300"><Icon Name="clock" Class="size-3" /> Schedule: @(ScheduleName ?? ScheduleId)</span>
+        }
+        <button type="button" class="btn-ghost py-1.5" @onclick="ClearFiltersAsync"><Icon Name="x" /> Clear filters</button>
+    }
+</div>
+
+@if (_runs.Count == 0 && IsFiltered)
+{
+    <EmptyState Title="No matching runs" Icon="search">Try fewer filters. Runs older than @RetentionDays days are deleted.</EmptyState>
+}
+else if (_runs.Count == 0)
 {
     <EmptyState Title="No runs yet" Icon="clock">Runs you start will show up here.</EmptyState>
 }
@@ -100,6 +161,13 @@ else
 @code {
     private const int PageSize = 50;
     private IReadOnlyList<RunSummary> _runs = [];
+    private IReadOnlyList<RunScript> _scripts = [];
+    private int _active;
+    private int _failed;
+    // Not in the address like the other filters, as it's usually someone's name.
+    private string _who = "";
+    private int _load;
+    private bool _wasActive;
     private int _limit = PageSize;
     private bool _isAdmin;
     private ClaimsPrincipal _user = new();
@@ -109,25 +177,92 @@ else
     private bool _busy;
     private string? _message;
 
-    private string RetentionDays => Options.CurrentValue.Runner.HistoryRetention.TotalDays.ToString("0.##", System.Globalization.CultureInfo.CurrentCulture);
+    private string RetentionDays => Options.CurrentValue.Runner.HistoryRetention.TotalDays.ToString("0.##", CultureInfo.CurrentCulture);
 
     [CascadingParameter]
     private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    [SupplyParameterFromQuery(Name = "status")]
+    private string? Status { get; set; }
+
+    [SupplyParameterFromQuery(Name = "script")]
+    private string? ScriptId { get; set; }
+
+    [SupplyParameterFromQuery(Name = "since")]
+    private int? Days { get; set; }
+
+    [SupplyParameterFromQuery(Name = "source")]
+    private string? Source { get; set; }
+
+    [SupplyParameterFromQuery(Name = "schedule")]
+    private string? ScheduleId { get; set; }
+
+    private string? ScheduleName => Options.CurrentValue.Schedules
+        .FirstOrDefault(s => string.Equals(s.Id, ScheduleId, StringComparison.OrdinalIgnoreCase))?.DisplayName;
+
+    private bool IsFiltered =>
+        !string.IsNullOrEmpty(Status) || !string.IsNullOrEmpty(ScriptId) || Days is not null
+        || !string.IsNullOrEmpty(Source) || !string.IsNullOrEmpty(ScheduleId) || !string.IsNullOrWhiteSpace(_who);
+
+    private RunFilter Filter => new()
+    {
+        Outcome = Enum.TryParse<RunOutcome>(Status, ignoreCase: true, out var outcome) ? outcome : null,
+        ScriptId = ScriptId,
+        Since = Days is > 0 and <= 3650 ? DateTimeOffset.UtcNow.AddDays(-Days.Value) : null,
+        Source = Enum.TryParse<RunSource>(Source, ignoreCase: true, out var source) ? source : null,
+        ScheduleId = ScheduleId,
+        ScheduleName = ScheduleName,
+        Who = _who,
+    };
 
     protected override async Task OnInitializedAsync()
     {
         _user = (await AuthState).User;
         _isAdmin = Scripts.GetAccess(_user).IsAdmin;
-        await LoadAsync();
+        _scripts = await Scripts.GetRunScriptsAsync(_user);
         _refresh = new Timer(_ => InvokeAsync(RefreshAsync), null, 2000, 2000);
     }
 
-    private async Task LoadAsync() => _runs = await Scripts.GetRunsAsync(_user, _limit);
+    // The filters are in the address, so a filtered list can be linked to, and Back works.
+    protected override Task OnParametersSetAsync() => FilterChangedAsync();
+
+    private void Set(string filter, ChangeEventArgs e) =>
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameter(filter, e.Value is string { Length: > 0 } value ? value : null));
+
+    private Task FilterChangedAsync()
+    {
+        _limit = PageSize;
+        return LoadAsync();
+    }
+
+    private async Task ClearFiltersAsync()
+    {
+        _who = "";
+        await LoadAsync();
+        Navigation.NavigateTo("runs");
+    }
+
+    private async Task LoadAsync()
+    {
+        var load = ++_load;
+        var runs = await Scripts.GetRunsAsync(_user, _limit, Filter);
+        var failed = await Scripts.CountFailedAsync(_user, DateTimeOffset.UtcNow.AddDays(-1));
+        // A newer one (typing in the search box, say) may have finished first.
+        if (load == _load)
+        {
+            _runs = runs;
+            _failed = failed;
+            _active = Scripts.CountActiveRuns(_user);
+        }
+    }
 
     // Only while something is (or just was) in progress: otherwise nothing on the page can change.
     private async Task RefreshAsync()
     {
-        if (Scripts.HasActiveRuns(_user) || _runs.Any(r => !r.IsFinished))
+        var active = Scripts.HasActiveRuns(_user);
+        var refresh = active || _wasActive || _runs.Any(r => !r.IsFinished);
+        _wasActive = active;
+        if (refresh)
         {
             await LoadAsync();
             StateHasChanged();

@@ -168,6 +168,7 @@ public sealed class SchedulerTests : IDisposable
 
         var run = Assert.Single(_runner.Runs);
         Assert.Equal("Schedule: Nightly", run.UserName);
+        Assert.StartsWith(RunFilter.ScheduleUserPrefix, run.UserId, StringComparison.Ordinal);
         Assert.Contains(run.Snapshot(), r => r.Text == "hello from Schedule: Nightly");
         var state = (await _scheduler.GetStatesAsync())["nightly"];
         Assert.Equal((run.Id, "Succeeded", null), (state.LastRunId, state.LastStatus, state.LastProblem));

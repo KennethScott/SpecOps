@@ -242,12 +242,16 @@ public sealed partial class Scheduler(
         }
     }
 
-    /// <summary>Who scheduled runs belong to: the schedule itself. With no user id, only admins see them.</summary>
+    /// <summary>Who scheduled runs belong to: the schedule itself. No person has its user id, so only admins see them.</summary>
     private static ClaimsPrincipal Identity(ScheduleDefinition schedule) =>
         new(
             new ClaimsIdentity(
                 [
-                    new Claim(AuthenticationSetup.DisplayNameClaim, $"Schedule: {schedule.DisplayName}"),
+                    new Claim(ClaimTypes.NameIdentifier, $"{RunFilter.ScheduleUserPrefix}{schedule.Id}"),
+                    new Claim(
+                        AuthenticationSetup.DisplayNameClaim,
+                        $"{RunFilter.ScheduleNamePrefix}{schedule.DisplayName}"
+                    ),
                     new Claim(ClaimTypes.Role, SpecOpsAuthorizer.AdminRole),
                 ],
                 "Schedule"

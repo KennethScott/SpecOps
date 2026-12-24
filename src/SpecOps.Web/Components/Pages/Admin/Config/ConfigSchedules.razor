@@ -74,6 +74,7 @@
                                         <button type="button" class="btn-ghost py-1" title="Run now" @onclick="() => RunNowAsync(schedule)" disabled="@(_busy || Scheduler.IsActive(schedule.Id))">
                                             <Icon Name="play" /><span class="sr-only">Run @schedule.DisplayName now</span>
                                         </button>
+                                        <a href="runs?schedule=@Uri.EscapeDataString(schedule.Id)" class="btn-ghost py-1" title="See all runs"><Icon Name="list" /><span class="sr-only">See all runs of @schedule.DisplayName</span></a>
                                         <a href="admin/config/schedules/@schedule.Id" class="btn-ghost py-1" title="Edit"><Icon Name="pencil" /><span class="sr-only">Edit @schedule.DisplayName</span></a>
                                         <button type="button" class="btn-ghost py-1" title="Delete" @onclick="() => _confirmDelete = schedule.Id">
                                             <Icon Name="trash" /><span class="sr-only">Delete @schedule.DisplayName</span>

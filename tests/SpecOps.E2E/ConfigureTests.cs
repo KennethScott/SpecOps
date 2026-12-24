@@ -206,6 +206,23 @@ public sealed class ConfigureTests(SpecOpsApp app)
             await row.GetByText("Succeeded").Or(row.GetByText("Completed with errors")).ClickAsync();
             await Expect(page.GetByText("Schedule: E2E weekly").First).ToBeVisibleAsync();
             await Expect(page.GetByRole(AriaRole.Log)).ToContainTextAsync("From a schedule");
+
+            // From the schedule to its runs only, then narrowed down on the Runs page.
+            await page.GotoInteractiveAsync("admin/config/schedules");
+            await page.GetByRole(AriaRole.Link, new() { Name = "See all runs of E2E weekly" }).ClickAsync();
+            await Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex(@"/runs\?schedule="));
+            var runs = page.Locator("tbody").GetByRole(AriaRole.Row);
+            await Expect(runs).ToHaveCountAsync(1);
+            await Expect(runs).ToContainTextAsync("Schedule: E2E weekly");
+            await page.GetByLabel("Status").SelectOptionAsync("Cancelled");
+            await Expect(page.GetByText("No matching runs")).ToBeVisibleAsync();
+            await page.GoBackAsync();
+            await Expect(runs).ToHaveCountAsync(1);
+            await page.GetByRole(AriaRole.Button, new() { Name = "Clear filters" }).ClickAsync();
+            await page.GetByLabel("Person or ticket").FillAsync("e2e WEEKLY");
+            await Expect(runs).ToHaveCountAsync(1);
+            await page.GetByLabel("Started by").SelectOptionAsync("Through the API");
+            await Expect(page.GetByText("No matching runs")).ToBeVisibleAsync();
         });
     }
 }

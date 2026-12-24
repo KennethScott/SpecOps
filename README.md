@@ -33,7 +33,7 @@ any OpenID Connect provider or (on Windows servers) Windows accounts for sign-in
 - **Output files:** files a script writes to its run's output folder (a CSV report, a log bundle) can be downloaded
   from the run page, one at a time or all together as a zip.
 - **Run history:** every run (who, when, parameters, status, output and results) is kept in the database, 90 days
-  by default.
+  by default. Filter it to find, say, last night's failures.
 - **Access control:** policies map roles and identity-provider groups to script categories. New users wait for an
   admin's approval unless their email domain is auto-approved.
 - **Admin pages in the browser:** scripts, parameters, `.ps1`, `.py` and `.sh` code (Monaco editor), script file uploads,
@@ -281,7 +281,7 @@ entered again.
 
 Admins can have a script run by itself, with saved parameter values: use **Schedule** on its page, or **Configure >
 Schedules**. Pick a time in any time zone (daylight saving is taken care of), or write a cron expression. The list shows
-each schedule's next run and how the last one went, and **Run now** tries it out.
+each schedule's next run and how the last one went, with a link to all its runs, and **Run now** tries it out.
 
 - Its runs are in run history as `Schedule: <name>`, where admins can see them. Scripts see that name
   as the user, too.
@@ -460,6 +460,11 @@ under **Configure > Settings** to use another. It never uses System32's `bash.ex
 The **Runs** page lists your runs; admins see everyone's. Each run has its own page (`/runs/{id}`) with its
 parameters, output, results and output files, live while it runs and from history afterwards. Only the person who
 started a run and admins can open it.
+
+Filter the list by status, script and age. Admins can also filter by person or ticket number, and by how runs were
+started: by a person, a schedule or the API. The top of the page shows how many runs are in progress and how many failed
+in the last 24 hours; click either to list them. A filtered list has its own address to bookmark or share (without the
+person or ticket).
 
 Finished runs are deleted automatically after the history retention period (**Configure > Settings**, 90 days by
 default). Admins can also delete a run from its page, or

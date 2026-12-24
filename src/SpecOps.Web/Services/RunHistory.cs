@@ -79,18 +79,15 @@ public sealed partial class RunHistory(
         return record is null ? null : ToSnapshot(record);
     }
 
-    /// <summary>The most recent runs, newest first; only <paramref name="userId"/>'s when it's set.</summary>
-    public async Task<IReadOnlyList<RunSummary>> ListAsync(string? userId, int take)
+    /// <summary>
+    /// The most recent runs that match <paramref name="filter"/>, newest first; only <paramref name="userId"/>'s when
+    /// it's set.
+    /// </summary>
+    public async Task<IReadOnlyList<RunSummary>> ListAsync(string? userId, int take, RunFilter? filter = null)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<SpecOpsDbContext>();
-        var query = db.Runs.AsNoTracking();
-        if (userId is not null)
-        {
-            query = query.Where(r => r.UserId == userId);
-        }
-
-        var rows = await query
+        var rows = await Query(db, userId, filter)
             .OrderByDescending(r => r.QueuedAtUtc)
             .Take(take)
             .Select(r => new
@@ -123,6 +120,36 @@ public sealed partial class RunHistory(
                 r.Reference
             )),
         ];
+    }
+
+    /// <summary>How many runs match; only <paramref name="userId"/>'s when it's set.</summary>
+    public async Task<int> CountAsync(string? userId, RunFilter filter)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SpecOpsDbContext>();
+        return await Query(db, userId, filter).CountAsync();
+    }
+
+    /// <summary>The scripts in run history; only the ones <paramref name="userId"/> ran when it's set.</summary>
+    public async Task<IReadOnlyList<RunScript>> ScriptsAsync(string? userId)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SpecOpsDbContext>();
+        return await Query(db, userId, null)
+            .GroupBy(r => r.ScriptId)
+            .Select(g => new RunScript(g.Key, g.Max(r => r.ScriptName)!))
+            .ToListAsync();
+    }
+
+    private static IQueryable<RunRecord> Query(SpecOpsDbContext db, string? userId, RunFilter? filter)
+    {
+        var runs = db.Runs.AsNoTracking();
+        if (userId is not null)
+        {
+            runs = runs.Where(r => r.UserId == userId);
+        }
+
+        return filter?.Apply(runs) ?? runs;
     }
 
     /// <summary>The ids of the scripts <paramref name="userId"/> ran, the last one used first.</summary>

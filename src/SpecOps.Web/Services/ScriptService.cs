@@ -305,7 +305,7 @@ public sealed class ScriptService(
     }
 
     /// <summary>The user's most recent runs (everyone's for admins), newest first, with live status for active ones.</summary>
-    public async Task<IReadOnlyList<RunSummary>> GetRunsAsync(ClaimsPrincipal user, int take)
+    public async Task<IReadOnlyList<RunSummary>> GetRunsAsync(ClaimsPrincipal user, int take, RunFilter? filter = null)
     {
         ArgumentNullException.ThrowIfNull(user);
         var isAdmin = authorizer.GetAccess(user).IsAdmin;
@@ -314,18 +314,52 @@ public sealed class ScriptService(
             return [];
         }
 
-        var stored = await history.ListAsync(isAdmin ? null : user.UserId(), take);
+        var stored = await history.ListAsync(isAdmin ? null : user.UserId(), take, filter);
         // The runner has the up-to-date status of active runs (and any not saved yet).
         var live = runner.Runs.Where(r => CanView(user, r)).ToDictionary(r => r.Id);
         return
         [
             .. stored
-                .Select(s => live.Remove(s.Id, out var run) ? RunSummary.From(run) : s)
-                .Concat(live.Values.Select(RunSummary.From))
+                .Where(s => !live.ContainsKey(s.Id))
+                .Concat(live.Values.Where(r => filter?.Matches(r) ?? true).Select(RunSummary.From))
                 .OrderByDescending(r => r.QueuedAt)
                 .Take(take),
         ];
     }
+
+    /// <summary>How many runs this user can see failed since <paramref name="since"/>.</summary>
+    public async Task<int> CountFailedAsync(ClaimsPrincipal user, DateTimeOffset since)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        var isAdmin = authorizer.GetAccess(user).IsAdmin;
+        return !isAdmin && user.UserId() is null
+            ? 0
+            : await history.CountAsync(
+                isAdmin ? null : user.UserId(),
+                new RunFilter { Outcome = RunOutcome.Failed, Since = since }
+            );
+    }
+
+    /// <summary>The scripts to filter this user's runs by: the ones with runs they can see.</summary>
+    public async Task<IReadOnlyList<RunScript>> GetRunScriptsAsync(ClaimsPrincipal user)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        var isAdmin = authorizer.GetAccess(user).IsAdmin;
+        if (!isAdmin && user.UserId() is null)
+        {
+            return [];
+        }
+
+        return
+        [
+            .. (await history.ScriptsAsync(isAdmin ? null : user.UserId()))
+                .Select(s => s with { Name = catalog.FindScript(s.Id)?.Name ?? s.Name })
+                .OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase),
+        ];
+    }
+
+    /// <summary>How many runs this user can see are queued or running (cheap: the runner's memory only).</summary>
+    public int CountActiveRuns(ClaimsPrincipal user) => runner.Runs.Count(r => !r.IsFinished && CanView(user, r));
 
     /// <summary>True while any run this user can see is queued or running (cheap: the runner's memory only).</summary>
     public bool HasActiveRuns(ClaimsPrincipal user) => runner.Runs.Any(r => !r.IsFinished && CanView(user, r));

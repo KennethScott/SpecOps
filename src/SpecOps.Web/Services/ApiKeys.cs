@@ -234,7 +234,7 @@ public sealed partial class ApiKeys(
             new ClaimsIdentity(
                 [
                     // Runs belong to the key: it sees its own, admins see them all, and run limits count per key.
-                    new Claim(ClaimTypes.NameIdentifier, $"api-key:{row.Id}"),
+                    new Claim(ClaimTypes.NameIdentifier, $"{RunFilter.ApiUserPrefix}{row.Id}"),
                     new Claim(AuthenticationSetup.DisplayNameClaim, $"API: {row.Name}"),
                     new Claim(SpecOpsAuthorizer.ApiKeyClaimType, row.Id.ToString()),
                     .. Lines(row.ScriptIds).Select(s => new Claim(SpecOpsAuthorizer.ApiScriptClaimType, s)),
