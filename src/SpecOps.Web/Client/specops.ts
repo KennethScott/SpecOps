@@ -42,6 +42,50 @@ function scrollToBottom(element: HTMLElement | null): void {
   }
 }
 
+const following = new WeakMap<HTMLElement, AbortController>();
+
+/**
+ * Keeps the output console at its end. Its list only has the rows in view, and asks the server for more as it scrolls,
+ * so one scroll isn't enough: on a slow connection it would stop partway. Lets go when the user scrolls or clicks in
+ * it; the next output starts it again.
+ */
+function followEnd(element: HTMLElement | null): void {
+  if (!element) {
+    return;
+  }
+
+  scrollToBottom(element);
+  if (following.has(element)) {
+    return;
+  }
+
+  const stop = new AbortController();
+  following.set(element, stop);
+  const observer = new MutationObserver(() => {
+    scrollToBottom(element);
+  });
+  observer.observe(element, { childList: true, subtree: true, attributes: true });
+  stop.signal.addEventListener('abort', () => {
+    observer.disconnect();
+  });
+  for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) {
+    element.addEventListener(
+      type,
+      () => {
+        stopFollowing(element);
+      },
+      { passive: true, signal: stop.signal },
+    );
+  }
+}
+
+function stopFollowing(element: HTMLElement | null): void {
+  if (element) {
+    following.get(element)?.abort();
+    following.delete(element);
+  }
+}
+
 /** Clipboard API only (needs HTTPS or localhost). Returns whether the copy worked. */
 async function copyText(text: string): Promise<boolean> {
   // navigator.clipboard is undefined on insecure origins, despite what the DOM types say.
@@ -73,7 +117,18 @@ function revealOption(id: string): void {
   document.getElementById(id)?.scrollIntoView({ block: 'nearest' });
 }
 
-const specops = { storage, applyTheme, toggleTheme, isDark, scrollToBottom, copyText, downloadText, revealOption };
+const specops = {
+  storage,
+  applyTheme,
+  toggleTheme,
+  isDark,
+  scrollToBottom,
+  followEnd,
+  stopFollowing,
+  copyText,
+  downloadText,
+  revealOption,
+};
 
 declare global {
   interface Window {

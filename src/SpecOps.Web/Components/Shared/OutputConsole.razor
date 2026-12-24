@@ -118,7 +118,7 @@
             }
             else
             {
-                @* The anchor also covers output that arrives in one batch: scrollToBottom then runs before the rows are laid out. *@
+                @* The anchor gets the last rows drawn; specops.followEnd keeps the console scrolled to them. It needs both. *@
                 <Virtualize Items="Visible" ItemSize="20" OverscanCount="30" Context="record" AnchorMode="@(_autoScroll ? VirtualizeAnchorMode.End : VirtualizeAnchorMode.None)">
                     <div class="@($"flex gap-3 {KindCss(record.Stream)}")">
                         <span class="shrink-0 select-none text-console-muted tabular-nums">@record.Timestamp.ToLocalTime().ToString("HH:mm:ss")</span>
@@ -283,7 +283,7 @@
         StateHasChanged();
         if (added && _autoScroll && _view == View.Output)
         {
-            await JS.TryInvokeVoidAsync("specops.scrollToBottom", _scroller);
+            await JS.TryInvokeVoidAsync("specops.followEnd", _scroller);
         }
     }
 
@@ -304,10 +304,7 @@
     private async Task ToggleAutoScroll()
     {
         _autoScroll = !_autoScroll;
-        if (_autoScroll)
-        {
-            await JS.TryInvokeVoidAsync("specops.scrollToBottom", _scroller);
-        }
+        await JS.TryInvokeVoidAsync(_autoScroll ? "specops.followEnd" : "specops.stopFollowing", _scroller);
     }
 
     private string AllText() =>

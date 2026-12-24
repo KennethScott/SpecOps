@@ -45,6 +45,8 @@ public sealed class BrowserTests(SpecOpsApp app)
     public async Task The_console_follows_a_burst_of_output_unless_auto_scroll_is_off()
     {
         var page = await app.SignedInPageAsync();
+        // On a slow connection the rows are laid out bit by bit, which used to leave the console partway.
+        await page.DelayServerMessagesAsync(maxMilliseconds: 60);
         await page.GotoInteractiveAsync("terminal");
         var editor = page.Locator(".monaco-editor").First;
         await Expect(editor).ToBeVisibleAsync();
@@ -66,6 +68,12 @@ public sealed class BrowserTests(SpecOpsApp app)
             await Expect(log).ToContainTextAsync($"{name} 600");
             await Expect(log).ToContainTextAsync("Finished:");
         }
+
+        // Scrolling back to read something isn't undone.
+        await log.HoverAsync();
+        await page.Mouse.WheelAsync(0, -50_000);
+        await Expect(log).ToContainTextAsync("third 5");
+        await Expect(log).ToHaveJSPropertyAsync("scrollTop", 0);
 
         await page.GetByTitle("Auto-scroll").ClickAsync();
         await RunAsync("still");
