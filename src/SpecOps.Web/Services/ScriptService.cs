@@ -233,7 +233,8 @@ public sealed class ScriptService(
             Reference = origin?.Reference,
         };
 
-        return await StartAsync(user, request, AuditActions.ScriptRun, run => origin is null
+        return await StartAsync(user, request, AuditActions.ScriptRun, run =>
+            origin is null
                 ? JsonSerializer.Serialize(run.Parameters)
                 : JsonSerializer.Serialize(
                     new
@@ -242,7 +243,8 @@ public sealed class ScriptService(
                         run.RequestedBy,
                         run.Reference,
                     }
-                ));
+                )
+        );
     }
 
     public async Task<StartRunResult> StartCodeAsync(

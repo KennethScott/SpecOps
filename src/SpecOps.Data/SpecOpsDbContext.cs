@@ -20,6 +20,8 @@ public sealed class SpecOpsDbContext(DbContextOptions<SpecOpsDbContext> options)
 
     public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
 
+    public DbSet<FavoriteScript> FavoriteScripts => Set<FavoriteScript>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -88,6 +90,13 @@ public sealed class SpecOpsDbContext(DbContextOptions<SpecOpsDbContext> options)
             key.Property(k => k.Hint).HasMaxLength(16);
             key.Property(k => k.CreatedBy).HasMaxLength(256);
             key.HasIndex(k => k.Hash).IsUnique();
+        });
+
+        builder.Entity<FavoriteScript>(favorite =>
+        {
+            favorite.HasKey(f => new { f.UserId, f.ScriptId });
+            favorite.Property(f => f.ScriptId).HasMaxLength(128);
+            favorite.HasOne<SpecOpsUser>().WithMany().HasForeignKey(f => f.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<VaultCredential>(credential =>

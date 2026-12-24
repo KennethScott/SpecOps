@@ -42,6 +42,7 @@ builder.Services.AddSingleton<IScriptRunner, ScriptRunner>();
 builder.Services.AddSingleton<RunFiles>();
 builder.Services.AddSingleton<ChoiceLists>();
 builder.Services.AddSingleton<ScriptService>();
+builder.Services.AddSingleton<FavoriteScripts>();
 builder.Services.AddSingleton<CatalogAdmin>();
 builder.Services.AddSingleton<ScriptFileHistory>();
 builder.Services.AddSingleton<ScriptFiles>();

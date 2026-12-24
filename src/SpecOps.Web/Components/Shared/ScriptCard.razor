@@ -1,0 +1,38 @@
+@* The link covers the whole card (after:inset-0); the star sits above it, as a button can't be inside a link. *@
+<div class="card group relative flex flex-col gap-2 p-4 transition hover:border-brand-500 hover:shadow-md @(Script.IsSupportedOnHost ? "" : "opacity-60")">
+    <div class="flex items-start justify-between gap-2">
+        <a href="scripts/@Script.Id"
+           class="font-medium after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-brand-500 group-hover:text-brand-700 dark:group-hover:text-brand-500">@Script.Name</a>
+        @if (FavoriteChanged.HasDelegate)
+        {
+            <button type="button" class="btn-ghost relative z-10 -m-1.5 p-1.5" title="@StarLabel" aria-label="@StarLabel"
+                    disabled="@(!RendererInfo.IsInteractive)" @onclick="() => FavoriteChanged.InvokeAsync(!IsFavorite)">
+                <Icon Name="star" Class="@(IsFavorite ? "size-4 fill-amber-400 text-amber-500" : "size-4 text-slate-400")" />
+            </button>
+        }
+    </div>
+    @if (!string.IsNullOrEmpty(Script.Summary))
+    {
+        <p class="line-clamp-2 text-sm text-slate-600 dark:text-slate-400">@Script.Summary</p>
+    }
+    @if (!Script.IsSupportedOnHost)
+    {
+        <span class="badge mt-auto w-fit bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+            <Icon Name="monitor" Class="size-3" /> @Script.Platforms only
+        </span>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public ScriptDefinition Script { get; set; } = default!;
+
+    [Parameter]
+    public bool IsFavorite { get; set; }
+
+    /// <summary>The star was clicked; no star without it.</summary>
+    [Parameter]
+    public EventCallback<bool> FavoriteChanged { get; set; }
+
+    private string StarLabel => IsFavorite ? $"Remove {Script.Name} from favorites" : $"Add {Script.Name} to favorites";
+}

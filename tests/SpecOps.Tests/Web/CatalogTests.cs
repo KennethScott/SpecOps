@@ -142,7 +142,8 @@ public sealed class CatalogTests : IDisposable
         await LoadAsync();
         var admin = Get<CatalogAdmin>();
 
-        var result = await admin.ChangeAsync(Admin(), "Bad", doc => doc.Scripts.Add(
+        var result = await admin.ChangeAsync(Admin(), "Bad", doc =>
+            doc.Scripts.Add(
                 new ScriptDefinition
                 {
                     Id = "hello",
@@ -150,7 +151,8 @@ public sealed class CatalogTests : IDisposable
                     CategoryId = "demo",
                     Path = "x.ps1",
                 }
-            ));
+            )
+        );
 
         Assert.False(result.Succeeded);
         Assert.Contains(result.Errors, e => e.Contains("Duplicate script id", StringComparison.Ordinal));

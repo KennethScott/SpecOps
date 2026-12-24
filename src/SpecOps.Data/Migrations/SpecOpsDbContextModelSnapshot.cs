@@ -15,7 +15,7 @@ partial class SpecOpsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261223212403_ApiKeys";
+    public override string LastMigrationId => "20261224024110_FavoriteScripts";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -277,6 +277,20 @@ partial class SpecOpsDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("CatalogVersions");
+            });
+
+        modelBuilder.Entity("SpecOps.Data.FavoriteScript", b =>
+            {
+                b.Property<string>("UserId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ScriptId")
+                    .HasMaxLength(128)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("UserId", "ScriptId");
+
+                b.ToTable("FavoriteScripts");
             });
 
         modelBuilder.Entity("SpecOps.Data.RunRecord", b =>
@@ -596,6 +610,15 @@ partial class SpecOpsDbContextModelSnapshot : ModelSnapshot
             });
 
         modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserToken<string>", b =>
+            {
+                b.HasOne("SpecOps.Data.SpecOpsUser", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("SpecOps.Data.FavoriteScript", b =>
             {
                 b.HasOne("SpecOps.Data.SpecOpsUser", null)
                     .WithMany()

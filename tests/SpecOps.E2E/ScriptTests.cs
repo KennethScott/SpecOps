@@ -9,8 +9,9 @@ public sealed partial class ScriptTests(SpecOpsApp app)
     {
         var page = await app.SignedInPageAsync();
 
-        var systemInfo = page.Locator("a[href='scripts/system-info']");
-        var demo = page.Locator("a[href='scripts/demo']");
+        // The cards: "Recently used" may link to them too, as other tests run them.
+        var systemInfo = page.Locator(".card a[href='scripts/system-info']");
+        var demo = page.Locator(".card a[href='scripts/demo']");
         await Expect(systemInfo).ToContainTextAsync("System info");
         await Expect(demo).ToContainTextAsync("Demo");
 
@@ -18,6 +19,38 @@ public sealed partial class ScriptTests(SpecOpsApp app)
 
         await Expect(systemInfo).ToBeVisibleAsync();
         await Expect(demo).ToBeHiddenAsync();
+    }
+
+    [Fact]
+    public async Task Starred_and_recently_used_scripts_are_at_the_top_of_the_page()
+    {
+        var page = await app.SignedInPageAsync();
+        var favorites = page.GetByRole(AriaRole.Region, new() { Name = "Favorites" });
+        var recent = page.GetByRole(AriaRole.Region, new() { Name = "Recently used" });
+        var link = new LocatorGetByRoleOptions { Name = "System info" };
+
+        await app.WithDiagnosticsAsync(page, async () =>
+        {
+            await page.GotoInteractiveAsync("scripts/system-info");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Run", Exact = true }).ClickAsync();
+            await Expect(page.GetByText("Succeeded", new() { Exact = true })).ToBeVisibleAsync();
+            await page.GotoInteractiveAsync("");
+            await Expect(recent.GetByRole(AriaRole.Link, link)).ToBeVisibleAsync();
+
+            // Starring it moves it from the recent ones to the favorites, and it's still there after a reload.
+            await page.GetByRole(AriaRole.Button, new() { Name = "Add System info to favorites" }).ClickAsync();
+            await Expect(favorites.GetByRole(AriaRole.Link, link)).ToBeVisibleAsync();
+            await Expect(recent.GetByRole(AriaRole.Link, link)).ToBeHiddenAsync();
+            await page.GotoInteractiveAsync("");
+            await favorites.GetByRole(AriaRole.Link, link).ClickAsync();
+            await Expect(page).ToHaveURLAsync(new Regex("/scripts/system-info$"));
+
+            await page.GotoInteractiveAsync("");
+            await favorites
+                .GetByRole(AriaRole.Button, new() { Name = "Remove System info from favorites" })
+                .ClickAsync();
+            await Expect(favorites).ToBeHiddenAsync();
+        });
     }
 
     [Fact]

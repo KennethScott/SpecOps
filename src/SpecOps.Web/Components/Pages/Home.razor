@@ -1,5 +1,7 @@
 ﻿@page "/"
 @inject ScriptService Scripts
+@inject FavoriteScripts Favorites
+@inject RunHistory History
 
 <PageTitle>Scripts · SpecOps</PageTitle>
 
@@ -31,6 +33,34 @@ else if (Filtered.Count == 0)
 else
 {
     <div class="grid gap-8">
+        @* While searching, only the matches: a script is then listed once. *@
+        @if (string.IsNullOrWhiteSpace(_search))
+        {
+            @if (FavoriteList.Count > 0)
+            {
+                <section aria-labelledby="favorites">
+                    <h2 id="favorites" class="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Favorites</h2>
+                    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                        @foreach (var script in FavoriteList)
+                        {
+                            <ScriptCard @key="script.Id" Script="script" IsFavorite="true" FavoriteChanged="on => SetFavoriteAsync(script, on)" />
+                        }
+                    </div>
+                </section>
+            }
+            @if (RecentList.Count > 0)
+            {
+                <section aria-labelledby="recent">
+                    <h2 id="recent" class="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Recently used</h2>
+                    <div class="flex flex-wrap gap-2">
+                        @foreach (var script in RecentList)
+                        {
+                            <a @key="script.Id" href="scripts/@script.Id" class="btn-secondary"><Icon Name="clock" Class="size-4 text-slate-400" /> @script.Name</a>
+                        }
+                    </div>
+                </section>
+            }
+        }
         @foreach (var group in Filtered)
         {
             <section>
@@ -44,23 +74,8 @@ else
                 <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     @foreach (var script in group.Scripts)
                     {
-                        <a href="scripts/@script.Id"
-                           class="card group flex flex-col gap-2 p-4 transition hover:border-brand-500 hover:shadow-md @(script.IsSupportedOnHost ? "" : "opacity-60")">
-                            <div class="flex items-start justify-between gap-2">
-                                <span class="font-medium group-hover:text-brand-700 dark:group-hover:text-brand-500">@script.Name</span>
-                                <Icon Name="file-code" Class="size-4 shrink-0 text-slate-400" />
-                            </div>
-                            @if (!string.IsNullOrEmpty(script.Summary))
-                            {
-                                <p class="line-clamp-2 text-sm text-slate-600 dark:text-slate-400">@script.Summary</p>
-                            }
-                            @if (!script.IsSupportedOnHost)
-                            {
-                                <span class="badge mt-auto w-fit bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                                    <Icon Name="monitor" Class="size-3" /> @script.Platforms only
-                                </span>
-                            }
-                        </a>
+                        <ScriptCard @key="script.Id" Script="script" IsFavorite="_favorites.Contains(script.Id)"
+                                    FavoriteChanged="@(_userId is null ? default : EventCallback.Factory.Create<bool>(this, on => SetFavoriteAsync(script, on)))" />
                     }
                 </div>
             </section>
@@ -71,12 +86,52 @@ else
 @code {
     private IReadOnlyList<CategoryScripts> _categories = [];
     private string _search = "";
+    private string? _userId;
+    private IReadOnlySet<string> _favorites = new HashSet<string>();
+    private IReadOnlyList<string> _recent = [];
 
     [CascadingParameter]
     private Task<AuthenticationState> AuthState { get; set; } = default!;
 
-    protected override async Task OnInitializedAsync() =>
-        _categories = Scripts.GetVisibleScripts((await AuthState).User);
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthState).User;
+        _userId = user.UserId();
+        if (_userId is not null)
+        {
+            _favorites = await Favorites.ListAsync(_userId);
+            _recent = await History.RecentScriptIdsAsync(_userId);
+        }
+
+        _categories = Scripts.GetVisibleScripts(user);
+    }
+
+    private async Task SetFavoriteAsync(ScriptDefinition script, bool favorite)
+    {
+        if (_userId is not null)
+        {
+            await Favorites.SetAsync(_userId, script.Id, favorite);
+            _favorites = await Favorites.ListAsync(_userId);
+        }
+    }
+
+    // Both only pick from the scripts the user can run now, so neither shows one they've lost access to.
+    private List<ScriptDefinition> FavoriteList =>
+        [.. _categories
+            .SelectMany(c => c.Scripts)
+            .Where(s => _favorites.Contains(s.Id))
+            .OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase)];
+
+    /// <summary>The last few scripts used, without the favorites as they're right above.</summary>
+    private List<ScriptDefinition> RecentList =>
+        [.. _recent
+            .Where(id => !_favorites.Contains(id))
+            .Select(id => _categories
+                .SelectMany(c => c.Scripts)
+                .FirstOrDefault(s => string.Equals(s.Id, id, StringComparison.OrdinalIgnoreCase)))
+            .OfType<ScriptDefinition>()
+            .Distinct()
+            .Take(6)];
 
     private List<CategoryScripts> Filtered =>
         string.IsNullOrWhiteSpace(_search)

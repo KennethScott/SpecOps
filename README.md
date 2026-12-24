@@ -22,6 +22,8 @@ any OpenID Connect provider or (on Windows servers) Windows accounts for sign-in
   password, drop-down, checkbox and stored credential, with required fields, min/max, regex patterns and suggestions.
   Drop-downs are searchable, can allow picking several choices, and can get their choices from a script that runs when
   the form opens (servers, groups, mailboxes).
+- **Favorites and recently used scripts:** star the scripts you use most, and they're at the top of the page with the
+  last few you ran.
 - **Live output:** every PowerShell stream (output, errors, warnings, information, verbose, debug, progress) streams
   to the browser as it happens, and Python and Bash scripts get the same streams through a small helper. Refreshing the page or reconnecting loses nothing, and runs can be cancelled.
 - **Results:** objects a script outputs are also shown as sortable, filterable tables and can be exported to CSV or JSON.

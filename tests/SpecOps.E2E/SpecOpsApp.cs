@@ -16,6 +16,8 @@ public sealed class SpecOpsApp : IAsyncLifetime
     private readonly Factory _factory;
     private IPlaywright? _playwright;
     private IBrowser? _browser;
+    private readonly SemaphoreSlim _signIn = new(1, 1);
+    private string? _signedIn;
 
     public SpecOpsApp() => _factory = new Factory(_dataDirectory.FullName);
 
@@ -38,12 +40,13 @@ public sealed class SpecOpsApp : IAsyncLifetime
     }
 
     /// <summary>A fresh browser context (own cookies and storage) with a page on the app.</summary>
-    public async Task<IPage> NewPageAsync()
+    public async Task<IPage> NewPageAsync(string? storageState = null)
     {
         var context = await _browser!.NewContextAsync(
             new()
             {
                 BaseURL = BaseAddress.ToString(),
+                StorageState = storageState,
                 ViewportSize = new() { Width = 1400, Height = 1000 },
             }
         );
@@ -127,15 +130,38 @@ public sealed class SpecOpsApp : IAsyncLifetime
     public static Task WaitForInteractiveAsync(IPage page) =>
         Expect(page.Locator("[data-interactive=true]")).ToBeAttachedAsync(new() { Timeout = 30_000 });
 
-    /// <summary>A fresh context, signed in as the Development admin user, on the Scripts page.</summary>
+    /// <summary>
+    /// A fresh context, signed in as the Development admin user, on the Scripts page. The tests share one sign-in, as
+    /// SpecOps allows an address only so many a minute (<c>RateLimiting.AuthPolicy</c>).
+    /// </summary>
     public async Task<IPage> SignedInPageAsync()
+    {
+        await _signIn.WaitAsync();
+        try
+        {
+            _signedIn ??= await SignInAsync();
+        }
+        finally
+        {
+            _signIn.Release();
+        }
+
+        var page = await NewPageAsync(_signedIn);
+        await page.GotoInteractiveAsync("");
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Scripts", Exact = true })).ToBeVisibleAsync();
+        return page;
+    }
+
+    /// <summary>Signs in through the page and returns the cookies.</summary>
+    private async Task<string> SignInAsync()
     {
         var page = await NewPageAsync();
         await page.GotoAsync("account/login");
         await page.GetByRole(AriaRole.Button, new() { Name = "Sign in as dev user" }).ClickAsync();
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Scripts", Exact = true })).ToBeVisibleAsync();
-        await WaitForInteractiveAsync(page);
-        return page;
+        var cookies = await page.Context.StorageStateAsync();
+        await page.Context.CloseAsync();
+        return cookies;
     }
 
     public async ValueTask DisposeAsync()
@@ -146,6 +172,7 @@ public sealed class SpecOpsApp : IAsyncLifetime
         }
 
         _playwright?.Dispose();
+        _signIn.Dispose();
         await _factory.DisposeAsync();
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         try

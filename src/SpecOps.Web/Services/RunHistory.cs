@@ -125,6 +125,19 @@ public sealed partial class RunHistory(
         ];
     }
 
+    /// <summary>The ids of the scripts <paramref name="userId"/> ran, the last one used first.</summary>
+    public async Task<IReadOnlyList<string>> RecentScriptIdsAsync(string userId)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SpecOpsDbContext>();
+        return await db
+            .Runs.Where(r => r.UserId == userId)
+            .GroupBy(r => r.ScriptId)
+            .OrderByDescending(g => g.Max(r => r.QueuedAtUtc))
+            .Select(g => g.Key)
+            .ToListAsync();
+    }
+
     /// <summary>
     /// At startup, before any run starts: runs still marked queued or running were cut off by a restart or crash.
     /// Returns how many were marked <see cref="RunStatus.Interrupted"/>.
